@@ -47,6 +47,7 @@
     skipBreak: document.getElementById('skip-break'),
     status: document.getElementById('status'),
     dailyCount: document.getElementById('daily-count'),
+    goalProgress: document.getElementById('goal-progress'),
     settings: document.getElementById('settings'),
     settingsForm: document.getElementById('settings-form'),
     focusMinutes: document.getElementById('focus-minutes'),
@@ -83,6 +84,11 @@
     var text = 'Today: ' + count;
     text += dailyGoal === null ? ' focus session' + (count === 1 ? '' : 's') : ' of ' + dailyGoal;
     if (els.dailyCount.textContent !== text) els.dailyCount.textContent = text;
+    els.goalProgress.hidden = dailyGoal === null;
+    if (dailyGoal !== null) {
+      els.goalProgress.max = dailyGoal;
+      els.goalProgress.value = Math.min(count, dailyGoal);
+    }
   }
 
   function refreshToday() {

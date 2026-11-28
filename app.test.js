@@ -667,6 +667,62 @@ test('the daily goal updates the count line on save and is prefilled on reload',
   assert.equal(openPage(start + 3 * minute, () => storage).get('daily-goal').value, '');
 });
 
+test('the goal progress bar appears on save, restores progress on reload and hides when cleared', () => {
+  assert.match(html, /<p id="daily-count"[^>]*>[^<]*<\/p>\s*<progress id="goal-progress" aria-hidden="true" hidden><\/progress>/);
+  const start = new Date(2026, 10, 27, 12).getTime();
+  const storage = memoryStorage();
+  const page = openPage(start, () => storage);
+  const progress = page.get('goal-progress');
+  assert.equal(progress.hidden, true);
+
+  page.submit('1', '1', '6');
+  assert.equal(progress.hidden, false);
+  assert.equal(progress.max, 6);
+  assert.equal(progress.value, 0);
+
+  page.toggle();
+  page.tick(start + minute);
+  assert.equal(progress.value, 1);
+  page.tick(start + 3 * minute);
+  assert.equal(progress.max, 6);
+  assert.equal(progress.value, 2);
+
+  const reloaded = openPage(start + 3 * minute, () => storage);
+  const restoredProgress = reloaded.get('goal-progress');
+  assert.equal(restoredProgress.hidden, false);
+  assert.equal(restoredProgress.max, 6);
+  assert.equal(restoredProgress.value, 2);
+
+  reloaded.submit('1', '1', '');
+  assert.equal(restoredProgress.hidden, true);
+});
+
+test('the goal progress bar stays full past the goal and empties at local midnight', () => {
+  const start = new Date(2026, 10, 27, 12).getTime();
+  const midnight = new Date(2026, 10, 28).getTime();
+  const page = openPage(start, memoryStorage);
+  const progress = page.get('goal-progress');
+  page.submit('1', '1', '6');
+  page.toggle();
+
+  page.tick(start + 11 * minute);
+  assert.equal(page.get('daily-count').textContent, 'Today: 6 of 6');
+  assert.equal(progress.max, 6);
+  assert.equal(progress.value, progress.max);
+  page.tick(start + 13 * minute);
+  assert.equal(page.get('daily-count').textContent, 'Today: 7 of 6');
+  assert.equal(progress.max, 6);
+  assert.equal(progress.value, progress.max);
+
+  page.toggle();
+  page.runTimeouts(midnight - 1);
+  assert.equal(progress.value, 6);
+  page.runTimeouts(midnight);
+  assert.equal(progress.hidden, false);
+  assert.equal(progress.max, 6);
+  assert.equal(progress.value, 0);
+});
+
 test('an invalid daily goal focuses the field and leaves all saved settings untouched', () => {
   const storage = memoryStorage();
   const page = openPage(new Date(2026, 10, 27, 12).getTime(), () => storage);
