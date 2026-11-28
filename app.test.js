@@ -1066,3 +1066,9 @@ test('the Keyboard shortcuts button opens help and Close returns focus to the bu
   assert.equal(dialog.open, false);
   assert.equal(page.activeElement(), trigger);
 });
+
+test('the Keyboard shortcuts button is hidden for a coarse primary pointer without hover at any width', () => {
+  const css = fs.readFileSync(__dirname + '/style.css', 'utf8');
+  assert.match(html, /<button\b[^>]*\bid="shortcuts-trigger"[^>]*\bclass="[^"]*\bshortcuts-trigger\b[^"]*"[^>]*>/);
+  assert.match(css, /@media\s*\(pointer:\s*coarse\)\s+and\s+\(hover:\s*none\)\s*\{\s*\.shortcuts-trigger\s*\{\s*display:\s*none;\s*\}\s*\}/);
+});
