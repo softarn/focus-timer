@@ -6,6 +6,7 @@ Plain HTML, CSS and JavaScript — no build step, no dependencies, no network.
 ## Usage
 
 Open `index.html` directly in a browser (double-click it or use `file://`).
+For an HTTP preview, run `python3 -m http.server 8000` and open `http://localhost:8000`. The project preview command uses port 8000 when `PORT` is unset or empty.
 
 - **Start / Pause** toggles the countdown. **Reset** returns to a fresh focus countdown at the configured duration.
 - The ring around the countdown empties during each phase and refills when the next phase starts or you reset.
