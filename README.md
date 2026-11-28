@@ -8,6 +8,7 @@ Plain HTML, CSS and JavaScript — no build step, no dependencies, no network.
 Open `index.html` directly in a browser (double-click it or use `file://`).
 
 - **Start / Pause** toggles the countdown. **Reset** returns to a fresh focus countdown at the configured duration.
+- The ring around the countdown empties during each phase and refills when the next phase starts or you reset.
 - Select **Skip break** during a running or paused break to start the next focus session immediately.
 - Press **Space** to start or pause, **R** to reset, or **S** to open settings.
 - Press **?** or select **Keyboard shortcuts** to open the shortcut list. Press **Escape** or select **Close** to dismiss it.

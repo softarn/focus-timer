@@ -51,9 +51,27 @@ body {
   color: var(--accent);
 }
 .phase[data-phase="break"] { color: var(--break); }
+.countdown-face {
+  display: grid;
+  place-items: center;
+  width: min(100%, 12rem);
+  margin: 8px auto 12px;
+}
+.countdown-ring,
 .countdown {
-  margin: 8px 0 24px;
-  font-size: clamp(3.5rem, 22vw, 6rem);
+  grid-area: 1 / 1;
+}
+.countdown-ring {
+  display: block;
+  width: 100%;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  transform: rotate(-90deg);
+}
+.ring-track { opacity: .15; }
+.countdown {
+  font-size: clamp(2rem, 14vw, 3.25rem);
   font-weight: 700;
   line-height: 1.1;
   font-variant-numeric: tabular-nums;
@@ -208,4 +226,5 @@ body {
 }
 @media (prefers-reduced-motion: no-preference) {
   .btn { transition: background-color .15s; }
+  .ring-progress.is-ticking { transition: stroke-dashoffset .25s linear; }
 }

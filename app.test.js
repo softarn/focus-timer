@@ -177,6 +177,58 @@ function assertTitle(page, expected) {
   }
 }
 
+test('the countdown ring shrinks with the remaining time and holds while paused', () => {
+  assert.match(html, /<svg class="countdown-ring"[^>]*aria-hidden="true"/);
+  const start = new Date(2026, 10, 27, 12).getTime();
+  const page = openPage(start, memoryStorage);
+  const ring = page.get('ring-progress');
+  const offset = () => ring.getAttribute('stroke-dashoffset');
+  assert.equal(offset(), '0');
+  page.submit('1', '2');
+  page.toggle();
+  assert.equal(offset(), '0');
+
+  page.tick(start + 15000);
+  assert.equal(offset(), '0.25');
+  assert.equal(ring.classList.contains('is-ticking'), true);
+  page.toggle(start + 30000);
+  assert.equal(offset(), '0.5');
+  assert.equal(ring.classList.contains('is-ticking'), false);
+  page.runTimeouts(start + minute);
+  assert.equal(offset(), '0.5');
+
+  page.toggle();
+  page.tick(start + minute + 15000);
+  assert.equal(offset(), '0.75');
+  page.get('reset').dispatchEvent(new Event('click'));
+  assert.equal(offset(), '0');
+  assert.equal(ring.classList.contains('is-ticking'), false);
+});
+
+test('the countdown ring refills at phase changes and uses the active phase duration', () => {
+  const start = new Date(2026, 10, 27, 12).getTime();
+  const page = openPage(start, memoryStorage);
+  const ring = page.get('ring-progress');
+  const offset = () => ring.getAttribute('stroke-dashoffset');
+  page.submit('1', '2');
+  page.toggle();
+  page.tick(start + 30000);
+  assert.equal(offset(), '0.5');
+  page.tick(start + minute);
+  assert.equal(offset(), '0');
+  assert.equal(ring.classList.contains('is-ticking'), false);
+
+  page.tick(start + 2 * minute);
+  assert.equal(offset(), '0.5');
+  page.submit('2', '1');
+  assert.equal(offset(), '0.5');
+  page.tick(start + 3 * minute);
+  assert.equal(offset(), '0');
+  assert.equal(ring.classList.contains('is-ticking'), false);
+  page.tick(start + 4 * minute);
+  assert.equal(offset(), '0.5');
+});
+
 test('the tab title is Focus Timer before scripts run, on load and after saving idle durations', () => {
   const page = openPage(new Date(2026, 10, 27, 12).getTime(), memoryStorage);
   assert.equal(initialTitle, 'Focus Timer');
