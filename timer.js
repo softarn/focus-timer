@@ -36,7 +36,9 @@
       break: options.breakMs || BREAK_MS
     };
     var phase = 'focus';
-    var remaining = durations.focus;
+    // Keep the current phase's starting duration even if settings change.
+    var phaseDuration = durations.focus;
+    var remaining = phaseDuration;
     var running = false;
     var hasStarted = false;
     var lastTs = 0;
@@ -52,7 +54,8 @@
       var switches = 0;
       while (remaining <= 0) {
         phase = phase === 'focus' ? 'break' : 'focus';
-        remaining += durations[phase];
+        phaseDuration = durations[phase];
+        remaining += phaseDuration;
         switches++;
       }
       return switches;
@@ -73,13 +76,15 @@
       skipBreak: function (now) {
         if (phase !== 'break') return;
         phase = 'focus';
-        remaining = durations.focus;
+        phaseDuration = durations.focus;
+        remaining = phaseDuration;
         running = true;
         lastTs = now;
       },
       reset: function () {
         phase = 'focus';
-        remaining = durations.focus;
+        phaseDuration = durations.focus;
+        remaining = phaseDuration;
         running = false;
         hasStarted = false;
       },
@@ -90,7 +95,10 @@
             !Number.isFinite(breakMs) || breakMs <= 0) return;
         durations.focus = focusMs;
         durations.break = breakMs;
-        if (!hasStarted) remaining = durations.focus;
+        if (!hasStarted) {
+          phaseDuration = focusMs;
+          remaining = phaseDuration;
+        }
       },
       tick: tick,
       getState: function () {
@@ -99,6 +107,7 @@
           running: running,
           hasStarted: hasStarted,
           remainingMs: remaining,
+          remainingFraction: Math.min(1, Math.max(0, remaining / phaseDuration)),
           display: formatTime(remaining)
         };
       }
