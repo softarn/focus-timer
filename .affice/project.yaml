@@ -1,1 +1,4 @@
-commands: { test: "node --test", precheck: "node --test" }
+commands:
+  test: "node --test"
+  precheck: "node --test"
+  preview: "python3 -m http.server --bind 127.0.0.1 \"$PORT\""
