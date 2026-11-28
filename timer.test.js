@@ -8,6 +8,7 @@ test('initial state is idle focus with 25:00', () => {
   assert.strictEqual(s.phase, 'focus');
   assert.strictEqual(s.running, false);
   assert.strictEqual(s.remainingMs, FOCUS_MS);
+  assert.strictEqual(s.remainingFraction, 1);
   assert.strictEqual(s.display, '25:00');
 });
 
@@ -20,10 +21,12 @@ test('tick does nothing until started', () => {
 test('start counts down', () => {
   const t = createTimer();
   t.start(1000);
+  assert.strictEqual(t.getState().remainingFraction, 1);
   t.tick(11000);
   const s = t.getState();
   assert.strictEqual(s.running, true);
   assert.strictEqual(s.remainingMs, FOCUS_MS - 10000);
+  assert.strictEqual(s.remainingFraction, (FOCUS_MS - 10000) / FOCUS_MS);
   assert.strictEqual(s.display, '24:50');
 });
 
@@ -48,6 +51,7 @@ test('reset returns to idle focus', () => {
   assert.strictEqual(s.phase, 'focus');
   assert.strictEqual(s.running, false);
   assert.strictEqual(s.remainingMs, FOCUS_MS);
+  assert.strictEqual(s.remainingFraction, 1);
 });
 
 test('focus switches to break at zero, carrying overshoot, and back', () => {
@@ -55,15 +59,18 @@ test('focus switches to break at zero, carrying overshoot, and back', () => {
   t.start(0);
   assert.strictEqual(t.tick(FOCUS_MS - 1), 0);
   assert.strictEqual(t.getState().phase, 'focus');
+  assert.strictEqual(t.getState().remainingFraction, 1 / FOCUS_MS);
   assert.strictEqual(t.tick(FOCUS_MS + 2000), 1);
   let s = t.getState();
   assert.strictEqual(s.phase, 'break');
   assert.strictEqual(s.running, true);
   assert.strictEqual(s.remainingMs, BREAK_MS - 2000);
+  assert.strictEqual(s.remainingFraction, (BREAK_MS - 2000) / BREAK_MS);
   assert.strictEqual(t.tick(FOCUS_MS + BREAK_MS), 1);
   s = t.getState();
   assert.strictEqual(s.phase, 'focus');
   assert.strictEqual(s.remainingMs, FOCUS_MS);
+  assert.strictEqual(s.remainingFraction, 1);
 });
 
 test('skipping a running break starts a full focus countdown from the skip time', () => {
@@ -77,6 +84,7 @@ test('skipping a running break starts a full focus countdown from the skip time'
   assert.strictEqual(t.getState().phase, 'focus');
   assert.strictEqual(t.getState().running, true);
   assert.strictEqual(t.getState().remainingMs, 1000);
+  assert.strictEqual(t.getState().remainingFraction, 1);
 
   assert.strictEqual(t.tick(skipTime + 999), 0);
   assert.strictEqual(t.getState().phase, 'focus');
@@ -84,6 +92,7 @@ test('skipping a running break starts a full focus countdown from the skip time'
   assert.strictEqual(t.tick(skipTime + 1000), 1);
   assert.strictEqual(t.getState().phase, 'break');
   assert.strictEqual(t.getState().remainingMs, 500);
+  assert.strictEqual(t.getState().remainingFraction, 1);
 });
 
 test('skipping a paused break starts focus at the updated duration', () => {
@@ -99,9 +108,11 @@ test('skipping a paused break starts focus at the updated duration', () => {
   assert.strictEqual(t.getState().running, true);
   assert.strictEqual(t.getState().hasStarted, true);
   assert.strictEqual(t.getState().remainingMs, 2000);
+  assert.strictEqual(t.getState().remainingFraction, 1);
 
   assert.strictEqual(t.tick(5250), 0);
   assert.strictEqual(t.getState().remainingMs, 1750);
+  assert.strictEqual(t.getState().remainingFraction, 0.875);
 });
 
 test('skipping outside a break leaves idle, running, and paused focus unchanged', () => {
@@ -132,6 +143,7 @@ test('a very late tick crosses several phases', () => {
   const s = t.getState();
   assert.strictEqual(s.phase, 'focus');
   assert.strictEqual(s.remainingMs, 800);
+  assert.strictEqual(s.remainingFraction, 0.8);
 });
 
 test('formatTime formats mm:ss', () => {
@@ -157,36 +169,52 @@ test('changing durations updates an untouched focus phase on creation and after 
   const t = createTimer();
   t.setDurations({ focusMs: 60000, breakMs: 120000 });
   assert.strictEqual(t.getState().display, '01:00');
+  assert.strictEqual(t.getState().remainingFraction, 1);
 
   t.start(0);
+  assert.strictEqual(t.getState().remainingFraction, 1);
+  assert.strictEqual(t.tick(15000), 0);
+  assert.strictEqual(t.getState().remainingFraction, 0.75);
   assert.strictEqual(t.tick(60000), 1);
   assert.strictEqual(t.getState().display, '02:00');
+  assert.strictEqual(t.getState().remainingFraction, 1);
   t.reset();
   assert.strictEqual(t.getState().display, '01:00');
+  assert.strictEqual(t.getState().remainingFraction, 1);
 
   t.setDurations({ focusMs: 5400000, breakMs: 60000 });
   assert.strictEqual(t.getState().display, '90:00');
+  assert.strictEqual(t.getState().remainingFraction, 1);
 });
 
 test('changing durations preserves running focus and paused break time', () => {
   const t = createTimer({ focusMs: 120000, breakMs: 120000 });
   t.start(0);
   t.tick(30000);
+  assert.strictEqual(t.getState().remainingFraction, 0.75);
   t.setDurations({ focusMs: 60000, breakMs: 60000 });
   assert.strictEqual(t.getState().remainingMs, 90000);
+  assert.strictEqual(t.getState().remainingFraction, 0.75);
 
   assert.strictEqual(t.tick(120000), 1);
+  assert.strictEqual(t.getState().remainingFraction, 1);
   t.pause(135000);
   assert.strictEqual(t.getState().phase, 'break');
   assert.strictEqual(t.getState().remainingMs, 45000);
+  assert.strictEqual(t.getState().remainingFraction, 0.75);
 
   t.setDurations({ focusMs: 180000, breakMs: 240000 });
   assert.strictEqual(t.getState().remainingMs, 45000);
+  assert.strictEqual(t.getState().remainingFraction, 0.75);
   t.start(200000);
+  assert.strictEqual(t.tick(215000), 0);
+  assert.strictEqual(t.getState().remainingFraction, 0.5);
   assert.strictEqual(t.tick(245000), 1);
   assert.strictEqual(t.getState().remainingMs, 180000);
+  assert.strictEqual(t.getState().remainingFraction, 1);
   assert.strictEqual(t.tick(425000), 1);
   assert.strictEqual(t.getState().remainingMs, 240000);
+  assert.strictEqual(t.getState().remainingFraction, 1);
   t.reset();
   assert.strictEqual(t.getState().remainingMs, 180000);
 });

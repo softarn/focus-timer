@@ -11,8 +11,14 @@
   <main class="card">
     <h1 class="visually-hidden">Focus Timer</h1>
     <p id="phase" class="phase" data-phase="focus">Focus</p>
-    <!-- Not a live region: the countdown must not be announced every second. -->
-    <div id="countdown" class="countdown" role="timer" aria-live="off" aria-label="Time remaining">25:00</div>
+    <div class="countdown-face">
+      <svg class="countdown-ring" viewBox="0 0 100 100" aria-hidden="true">
+        <circle class="ring-track" cx="50" cy="50" r="48"></circle>
+        <circle id="ring-progress" class="ring-progress" cx="50" cy="50" r="48" pathLength="1" stroke-dasharray="1" stroke-dashoffset="0"></circle>
+      </svg>
+      <!-- Not a live region: the countdown must not be announced every second. -->
+      <div id="countdown" class="countdown" role="timer" aria-live="off" aria-label="Time remaining">25:00</div>
+    </div>
     <div class="controls">
       <button id="toggle" type="button" class="btn btn-primary">Start</button>
       <button id="reset" type="button" class="btn">Reset</button>

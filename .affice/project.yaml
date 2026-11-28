@@ -1,4 +1,4 @@
 commands:
   test: "node --test"
   precheck: "node --test"
-  preview: "python3 -m http.server \"$PORT\""
+  preview: "python3 -m http.server \"${PORT:-8000}\""

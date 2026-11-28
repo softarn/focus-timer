@@ -42,6 +42,7 @@
   var els = {
     phase: document.getElementById('phase'),
     countdown: document.getElementById('countdown'),
+    ringProgress: document.getElementById('ring-progress'),
     toggle: document.getElementById('toggle'),
     reset: document.getElementById('reset'),
     skipBreak: document.getElementById('skip-break'),
@@ -68,11 +69,13 @@
   var statusTimeoutId = null;
   var shortcutsPreviousFocus = null;
 
-  function render() {
+  function render(animateRing) {
     var s = timer.getState();
     els.phase.textContent = LABELS[s.phase];
     els.phase.setAttribute('data-phase', s.phase);
     els.countdown.textContent = s.display;
+    els.ringProgress.classList.toggle('is-ticking', animateRing === true);
+    els.ringProgress.setAttribute('stroke-dashoffset', String(1 - s.remainingFraction));
     els.toggle.textContent = s.running ? 'Pause' : 'Start';
     els.skipBreak.hidden = s.phase !== 'break';
     var title = PomodoroTimer.formatTitle(s);
@@ -209,7 +212,7 @@
   function advance(now) {
     var previousPhase = timer.getState().phase;
     var switches = timer.tick(now);
-    if (switches === 0) return;
+    if (switches === 0) return 0;
 
     var state = timer.getState();
     var completions = PomodoroTimer.countFocusCompletions(previousPhase, switches);
@@ -234,11 +237,12 @@
       }
     }
     onPhaseEnd(state.phase, goalReached);
+    return switches;
   }
 
   function loop() {
-    advance(Date.now());
-    render();
+    var switches = advance(Date.now());
+    render(switches === 0);
   }
 
   function startLoop() {
