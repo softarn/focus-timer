@@ -154,6 +154,34 @@
     } catch (e) { /* storage is optional */ }
   }
 
+  function clearDailyEntry(storage, key, emptyEntry) {
+    try {
+      var saved = storage.getItem(key);
+      var entry;
+      try {
+        entry = JSON.parse(saved);
+      } catch (e) { /* corrupt JSON is equivalent to a missing entry */ }
+      if (entry && typeof entry.date === 'string' && entry.date !== emptyEntry.date) return;
+      storage.setItem(key, JSON.stringify(emptyEntry));
+    } catch (e) { /* storage is optional */ }
+  }
+
+  function clearToday(storage, now) {
+    var date;
+    try {
+      date = localDateKey(now);
+    } catch (e) {
+      return;
+    }
+    if (date === null) return;
+
+    clearDailyEntry(storage, COUNT_KEY, { date: date, count: 0 });
+    clearDailyEntry(storage, SESSIONS_KEY, { date: date, sessions: [] });
+    try {
+      if (storage.getItem(GOAL_SHOWN_KEY) === date) storage.setItem(GOAL_SHOWN_KEY, '');
+    } catch (e) { /* storage is optional */ }
+  }
+
   return {
     normalizeMinutes: normalizeMinutes,
     loadSettings: loadSettings,
@@ -164,6 +192,7 @@
     getTodaySessions: getTodaySessions,
     recordFocusComplete: recordFocusComplete,
     hasShownGoalToday: hasShownGoalToday,
-    recordGoalShown: recordGoalShown
+    recordGoalShown: recordGoalShown,
+    clearToday: clearToday
   };
 });
