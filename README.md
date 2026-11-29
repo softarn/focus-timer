@@ -10,8 +10,8 @@ For an HTTP preview, run `python3 -m http.server 8000` and open `http://localhos
 
 - **Start / Pause** toggles the countdown. **Reset** returns to a fresh focus countdown at the configured duration.
 - The ring around the countdown empties during each phase and refills when the next phase starts or you reset.
-- Select **Skip break** during a running or paused break to start the next focus session immediately.
-- Press **Space** to start or pause, **R** to reset, or **S** to open settings.
+- Press **S** or select **Skip break** during a running or paused break to start the next focus session immediately.
+- Press **Space** to start or pause, **R** to reset, or the **comma key (,)** to open settings.
 - Press **?** or select **Keyboard shortcuts** to open the shortcut list. Press **Escape** or select **Close** to dismiss it.
 - Open **Settings** to set **Focus minutes** and **Break minutes** to whole numbers from 1 to 90, then select **Save**. The browser remembers them when local storage is available. A focus or break already in progress keeps its remaining time.
 - Set an optional **Daily goal** from 1 to 24 whole focus sessions in **Settings**. Leave the field blank to clear the goal. The browser remembers the saved goal when local storage is available.
