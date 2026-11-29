@@ -4,10 +4,12 @@ const assert = require('node:assert');
 const { createTimer, countFocusCompletions } = require('./timer.js');
 const {
   normalizeMinutes, loadSettings, saveSettings, loadDailyGoal, saveDailyGoal,
-  getTodayCount, recordFocusComplete, hasShownGoalToday, recordGoalShown
+  getTodayCount, getTodaySessions, recordFocusComplete, hasShownGoalToday, recordGoalShown
 } = require('./settings.js');
 
 const defaults = { focusMinutes: 25, breakMinutes: 5 };
+const countKey = 'focus-timer.daily-count';
+const sessionsKey = 'focus-timer.daily-sessions';
 
 function memoryStorage() {
   const values = new Map();
@@ -143,20 +145,89 @@ test('the daily count rolls over at local midnight', () => {
 
 test('corrupt daily counts read as zero and a completion replaces them', () => {
   const now = new Date(2026, 10, 27);
-  let saved;
-  const storage = {
-    getItem: () => saved,
-    setItem: (key, value) => { saved = value; }
-  };
+  const storage = memoryStorage();
 
   assert.strictEqual(recordFocusComplete(storage, now), 1);
-  const { date } = JSON.parse(saved);
+  const { date } = JSON.parse(storage.getItem(countKey));
   for (const corrupt of ['{', JSON.stringify({ date, count: -1 }), JSON.stringify({ date, count: '2' })]) {
-    saved = corrupt;
+    storage.setItem(countKey, corrupt);
     assert.strictEqual(getTodayCount(storage, now), 0);
     assert.strictEqual(recordFocusComplete(storage, now), 1);
     assert.strictEqual(getTodayCount(storage, now), 1);
   }
+});
+
+test('focus session end times are returned newest first and roll over at local midnight', () => {
+  const storage = memoryStorage();
+  const early = new Date(2026, 11, 31, 0, 1).getTime();
+  const late = new Date(2026, 11, 31, 23, 59).getTime();
+  const midnight = new Date(2027, 0, 1).getTime();
+
+  assert.deepStrictEqual(getTodaySessions(storage, late), []);
+  assert.strictEqual(recordFocusComplete(storage, late), 1);
+  assert.strictEqual(recordFocusComplete(storage, new Date(early)), 2);
+  assert.deepStrictEqual(getTodaySessions(storage, late), [late, early]);
+  storage.setItem(sessionsKey, JSON.stringify({ date: '2026-12-31', sessions: [early, late] }));
+  assert.deepStrictEqual(getTodaySessions(storage, late), [late, early]);
+  assert.deepStrictEqual(getTodaySessions(storage, midnight), []);
+
+  assert.strictEqual(recordFocusComplete(storage, midnight), 1);
+  assert.deepStrictEqual(getTodaySessions(storage, midnight), [midnight]);
+  assert.deepStrictEqual(getTodaySessions(storage, late), []);
+});
+
+test('session history keeps the 100 newest end times while the daily count keeps growing', () => {
+  const storage = memoryStorage();
+  const start = new Date(2026, 10, 27, 12).getTime();
+  const endTimes = Array.from({ length: 105 }, (_, index) => start + index * 120000);
+  for (const endedAt of endTimes.slice().reverse()) recordFocusComplete(storage, endedAt);
+
+  const now = endTimes.at(-1);
+  const newest = endTimes.slice(-100).reverse();
+  assert.deepStrictEqual(getTodaySessions(storage, now), newest);
+  assert.deepStrictEqual(JSON.parse(storage.getItem(sessionsKey)), { date: '2026-11-27', sessions: newest });
+  assert.deepStrictEqual(JSON.parse(storage.getItem(countKey)), { date: '2026-11-27', count: 105 });
+});
+
+test('corrupt session history reads as empty and the next completion replaces it', () => {
+  const storage = memoryStorage();
+  const now = new Date(2026, 10, 27, 12).getTime();
+  const yesterday = new Date(2026, 10, 26, 12).getTime();
+  const date = '2026-11-27';
+  const corruptEntries = [
+    '{', 'null', '[]', JSON.stringify({ date, sessions: {} }),
+    ...[[now, String(now)], [null], [now + 0.5], [Number.MAX_SAFE_INTEGER], [yesterday]]
+      .map(sessions => JSON.stringify({ date, sessions }))
+  ];
+
+  for (const [index, corrupt] of corruptEntries.entries()) {
+    storage.setItem(sessionsKey, corrupt);
+    assert.deepStrictEqual(getTodaySessions(storage, now), []);
+    assert.strictEqual(recordFocusComplete(storage, now), index + 1);
+    assert.deepStrictEqual(getTodaySessions(storage, now), [now]);
+    assert.strictEqual(getTodayCount(storage, now), index + 1);
+  }
+});
+
+test('session storage read or write failures leave the daily count working', () => {
+  const storage = memoryStorage();
+  const now = new Date(2026, 10, 27, 12).getTime();
+  function fail() { throw new Error('Session storage unavailable'); }
+  const unreadable = {
+    ...storage,
+    getItem: key => key === sessionsKey ? fail() : storage.getItem(key)
+  };
+  const unwritable = {
+    ...storage,
+    setItem: (key, value) => key === sessionsKey ? fail() : storage.setItem(key, value)
+  };
+
+  assert.deepStrictEqual(getTodaySessions(undefined, now), []);
+  assert.deepStrictEqual(getTodaySessions(unreadable, now), []);
+  assert.strictEqual(recordFocusComplete(unreadable, now), 1);
+  assert.strictEqual(recordFocusComplete(unwritable, now), 2);
+  assert.strictEqual(getTodayCount(storage, now), 2);
+  assert.deepStrictEqual(getTodaySessions(storage, now), []);
 });
 
 test('the daily count records only focus completions across late ticks', () => {
@@ -188,7 +259,7 @@ test('loads as a plain script without module/DOM', () => {
   assert.strictEqual(ctx.PomodoroSettings.loadSettings().focusMinutes, 25);
 });
 
-test('a fresh settings script reads the saved goal and marker alongside existing settings and count', () => {
+test('a fresh settings script reads saved sessions, goal and marker alongside settings and count', () => {
   const vm = require('node:vm');
   const fs = require('node:fs');
   const storage = memoryStorage();
@@ -204,6 +275,7 @@ test('a fresh settings script reads the saved goal and marker alongside existing
   vm.runInNewContext(fs.readFileSync(__dirname + '/settings.js', 'utf8'), ctx);
   assert.strictEqual(ctx.PomodoroSettings.loadDailyGoal(storage), 6);
   assert.strictEqual(ctx.PomodoroSettings.hasShownGoalToday(storage, now), true);
+  assert.deepStrictEqual(Array.from(ctx.PomodoroSettings.getTodaySessions(storage, now)), [now.getTime()]);
   assert.deepStrictEqual(JSON.parse(storage.getItem('focus-timer.settings')), settings);
-  assert.deepStrictEqual(JSON.parse(storage.getItem('focus-timer.daily-count')), { date: '2026-11-27', count: 1 });
+  assert.deepStrictEqual(JSON.parse(storage.getItem(countKey)), { date: '2026-11-27', count: 1 });
 });

@@ -3,6 +3,15 @@
 (function () {
   'use strict';
 
+  function formatSessionEndTime(endedAt, locale) {
+    return new Date(endedAt).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' });
+  }
+
+  if (typeof module === 'object' && module.exports) {
+    module.exports = { formatSessionEndTime: formatSessionEndTime };
+    return;
+  }
+
   function getStorage() {
     var browserStorage;
     try {
@@ -49,6 +58,8 @@
     status: document.getElementById('status'),
     dailyCount: document.getElementById('daily-count'),
     goalProgress: document.getElementById('goal-progress'),
+    sessionHistory: document.getElementById('session-history'),
+    sessionList: document.getElementById('session-list'),
     settings: document.getElementById('settings'),
     settingsForm: document.getElementById('settings-form'),
     focusMinutes: document.getElementById('focus-minutes'),
@@ -82,7 +93,7 @@
     if (document.title !== title) document.title = title;
   }
 
-  function renderCount(now) {
+  function renderToday(now) {
     var count = PomodoroSettings.getTodayCount(storage, now);
     var text = 'Today: ' + count;
     text += dailyGoal === null ? ' focus session' + (count === 1 ? '' : 's') : ' of ' + dailyGoal;
@@ -92,11 +103,19 @@
       els.goalProgress.max = dailyGoal;
       els.goalProgress.value = Math.min(count, dailyGoal);
     }
+    var sessions = PomodoroSettings.getTodaySessions(storage, now);
+    var items = sessions.map(function (endedAt) {
+      var item = document.createElement('li');
+      item.textContent = formatSessionEndTime(endedAt);
+      return item;
+    });
+    els.sessionList.replaceChildren(...items);
+    els.sessionHistory.hidden = items.length === 0;
   }
 
   function refreshToday() {
     var now = Date.now();
-    renderCount(now);
+    renderToday(now);
     var nextMidnight = new Date(now);
     nextMidnight.setHours(24, 0, 0, 0);
     clearTimeout(midnightTimeoutId);
@@ -229,7 +248,7 @@
         count = PomodoroSettings.recordFocusComplete(storage, completedAt);
         completedAt -= cycleMs;
       }
-      renderCount(now);
+      renderToday(now);
       if (dailyGoal !== null && previousCount < dailyGoal && count >= dailyGoal &&
           !PomodoroSettings.hasShownGoalToday(storage, now)) {
         PomodoroSettings.recordGoalShown(storage, now);

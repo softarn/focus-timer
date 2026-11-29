@@ -132,6 +132,26 @@ body {
   background: var(--accent);
   border-radius: 3px;
 }
+.session-history {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: .875rem;
+}
+.session-history h2 {
+  margin: 0 0 4px;
+  font-size: inherit;
+  font-weight: 600;
+}
+.session-history ol {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-variant-numeric: tabular-nums;
+}
 .settings {
   border: 1px solid var(--border);
   border-radius: 10px;

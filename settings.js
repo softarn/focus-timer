@@ -1,4 +1,4 @@
-/* Pomodoro settings, daily focus count and goal. Callers supply storage and time. */
+/* Pomodoro settings, daily focus sessions, count and goal. Callers supply storage and time. */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) {
     module.exports = factory();
@@ -10,6 +10,8 @@
 
   var SETTINGS_KEY = 'focus-timer.settings';
   var COUNT_KEY = 'focus-timer.daily-count';
+  var SESSIONS_KEY = 'focus-timer.daily-sessions';
+  var MAX_DAILY_SESSIONS = 100;
   var GOAL_KEY = 'focus-timer.daily-goal';
   var GOAL_SHOWN_KEY = 'focus-timer.goal-shown';
 
@@ -89,16 +91,51 @@
     }
   }
 
-  function recordFocusComplete(storage, now) {
+  function readSessions(storage, date) {
+    var saved = storage.getItem(SESSIONS_KEY);
+    var entry;
+    try {
+      entry = JSON.parse(saved);
+    } catch (e) {
+      return [];
+    }
+    if (!entry || entry.date !== date || !Array.isArray(entry.sessions)) return [];
+    if (!entry.sessions.every(function (endedAt) {
+      return Number.isSafeInteger(endedAt) && localDateKey(endedAt) === date;
+    })) return [];
+    return entry.sessions;
+  }
+
+  function recentSessions(sessions) {
+    return sessions.sort(function (a, b) { return b - a; }).slice(0, MAX_DAILY_SESSIONS);
+  }
+
+  function getTodaySessions(storage, now) {
     try {
       var date = localDateKey(now);
+      return date === null ? [] : recentSessions(readSessions(storage, date));
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function recordFocusComplete(storage, now) {
+    var endedAt, date, count;
+    try {
+      endedAt = new Date(now).getTime();
+      date = localDateKey(endedAt);
       if (date === null) return 0;
-      var count = Math.min(Number.MAX_SAFE_INTEGER, readCount(storage, date) + 1);
+      count = Math.min(Number.MAX_SAFE_INTEGER, readCount(storage, date) + 1);
       storage.setItem(COUNT_KEY, JSON.stringify({ date: date, count: count }));
-      return count;
     } catch (e) {
       return 0;
     }
+    try {
+      var sessions = readSessions(storage, date);
+      sessions.push(endedAt);
+      storage.setItem(SESSIONS_KEY, JSON.stringify({ date: date, sessions: recentSessions(sessions) }));
+    } catch (e) { /* session history is optional */ }
+    return count;
   }
 
   function hasShownGoalToday(storage, now) {
@@ -124,6 +161,7 @@
     loadDailyGoal: loadDailyGoal,
     saveDailyGoal: saveDailyGoal,
     getTodayCount: getTodayCount,
+    getTodaySessions: getTodaySessions,
     recordFocusComplete: recordFocusComplete,
     hasShownGoalToday: hasShownGoalToday,
     recordGoalShown: recordGoalShown
