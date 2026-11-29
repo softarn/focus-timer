@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const { formatSessionEndTime } = require('./app.js');
-const { loadSettings, loadDailyGoal } = require('./settings.js');
+const { loadSettings, loadDailyGoal, recordFocusComplete } = require('./settings.js');
 
 const scripts = ['timer.js', 'settings.js', 'shortcuts.js', 'app.js'].map(file => fs.readFileSync(__dirname + '/' + file, 'utf8'));
 const html = fs.readFileSync(__dirname + '/index.html', 'utf8');
@@ -21,7 +21,7 @@ function memoryStorage() {
   };
 }
 
-function openPage(startTime, getStorage) {
+function openPage(startTime, getStorage, confirm) {
   let now = startTime;
   let interval;
   let nextId = 0;
@@ -72,7 +72,7 @@ function openPage(startTime, getStorage) {
           set: text => { status = text; statusWrites.push(text); }
         });
       }
-      if (['toggle', 'reset', 'skip-break', 'shortcuts-trigger', 'shortcuts-close'].includes(id)) element.tagName = 'BUTTON';
+      if (['toggle', 'reset', 'skip-break', 'reset-today', 'shortcuts-trigger', 'shortcuts-close'].includes(id)) element.tagName = 'BUTTON';
       if (id === 'session-list') {
         element.children = [];
         element.replaceChildren = (...children) => { element.children = children; };
@@ -98,6 +98,7 @@ function openPage(startTime, getStorage) {
     Date: class extends Date { static now() { return now; } },
     window: {
       get localStorage() { return getStorage(); },
+      confirm,
       AudioContext: class {
         currentTime = 0;
         createOscillator() {
@@ -723,6 +724,132 @@ test('the daily goal updates the count line on save and is prefilled on reload',
   reloaded.submit('1', '1', '');
   assert.equal(reloaded.get('daily-count').textContent, 'Today: 2 focus sessions');
   assert.equal(openPage(start + 3 * minute, () => storage).get('daily-goal').value, '');
+});
+
+test('Reset today follows Save and app shortcuts leave its activation keys alone', () => {
+  const settings = html.match(/<details id="settings"[^>]*>[\s\S]*?<\/details>/)?.[0];
+  assert.match(settings, /<button type="submit"[^>]*>Save<\/button>\s*<button id="reset-today" type="button" class="btn">Reset today<\/button>/);
+  const page = openPage(new Date(2026, 10, 27, 12).getTime(), memoryStorage);
+  page.get('reset-today').focus();
+  assert.equal(page.keydown(' '), false);
+  assert.equal(page.keydown('Enter'), false);
+});
+
+test('confirming Reset today clears the count, progress and history across reloads', () => {
+  const now = new Date(2026, 10, 27, 12).getTime();
+  const storage = memoryStorage();
+  recordFocusComplete(storage, now - 2 * minute);
+  recordFocusComplete(storage, now - minute);
+  const prompts = [];
+  const page = openPage(now, () => storage, prompt => { prompts.push(prompt); return true; });
+  page.submit('8', '2', '3');
+  assert.equal(page.get('daily-count').textContent, 'Today: 2 of 3');
+  assert.equal(page.get('goal-progress').value, 2);
+  assert.equal(page.get('session-list').children.length, 2);
+  assert.equal(page.get('session-history').hidden, false);
+
+  const fields = ['focus-minutes', 'break-minutes', 'daily-goal'].map(id => page.get(id));
+  const drafts = ['9', '4', '6'];
+  fields.forEach((field, index) => { field.value = drafts[index]; });
+  page.get('reset-today').dispatchEvent(new Event('click'));
+  assert.deepEqual(prompts, ['Clear today’s sessions?']);
+  assert.deepEqual(fields.map(field => field.value), drafts);
+  assert.deepEqual(loadSettings(storage), { focusMinutes: 8, breakMinutes: 2 });
+  assert.equal(loadDailyGoal(storage), 3);
+  assert.equal(page.get('countdown').textContent, '08:00');
+
+  for (const view of [page, openPage(now, () => storage)]) {
+    assert.equal(view.get('daily-count').textContent, 'Today: 0 of 3');
+    const progress = view.get('goal-progress');
+    assert.equal(progress.hidden, false);
+    assert.equal(progress.max, 3);
+    assert.equal(progress.value, 0);
+    assert.equal(view.get('session-history').hidden, true);
+    assert.deepEqual(view.get('session-list').children, []);
+  }
+
+  const status = page.get('status');
+  assert.equal(status.textContent, 'Today’s sessions cleared.');
+  assert.equal(status.classList.contains('visually-hidden'), false);
+  page.runTimeouts(now + 2999);
+  assert.equal(status.textContent, 'Today’s sessions cleared.');
+  page.runTimeouts(now + 3000);
+  assert.equal(status.textContent, '');
+  assert.equal(status.classList.contains('visually-hidden'), true);
+});
+
+for (const [scenario, confirm] of [
+  ['cancelled', () => false],
+  ['unavailable', undefined],
+  ['throwing', () => { throw new Error('Dialog blocked'); }]
+]) {
+  test(`Reset today leaves history and storage alone when confirmation is ${scenario}`, () => {
+    const now = new Date(2026, 10, 27, 12).getTime();
+    const storage = memoryStorage();
+    recordFocusComplete(storage, now - minute);
+    const writes = [];
+    const setItem = storage.setItem;
+    storage.setItem = (key, value) => {
+      writes.push([key, value]);
+      setItem(key, value);
+    };
+    const page = openPage(now, () => storage, confirm);
+    const children = page.get('session-list').children;
+    page.get('reset-today').dispatchEvent(new Event('click'));
+    assert.equal(page.get('daily-count').textContent, 'Today: 1 focus session');
+    assert.equal(page.get('session-history').hidden, false);
+    assert.equal(page.get('session-list').children, children);
+    assert.deepEqual(writes, []);
+    assert.deepEqual(page.statusWrites, []);
+  });
+}
+
+test('Reset today preserves a running focus countdown and the next completion counts as one', () => {
+  const start = new Date(2026, 10, 27, 12).getTime();
+  const storage = memoryStorage();
+  recordFocusComplete(storage, start - minute);
+  const page = openPage(start, () => storage, () => true);
+  page.submit('1', '1');
+  page.toggle();
+  page.tick(start + 20000);
+
+  page.get('reset-today').dispatchEvent(new Event('click'));
+  assert.equal(page.get('phase').textContent, 'Focus');
+  assert.equal(page.get('countdown').textContent, '00:40');
+  assert.equal(page.get('toggle').textContent, 'Pause');
+  assert.equal(page.get('daily-count').textContent, 'Today: 0 focus sessions');
+  page.tick(start + minute - 1);
+  assert.equal(page.get('daily-count').textContent, 'Today: 0 focus sessions');
+  page.tick(start + minute);
+  assert.equal(page.get('daily-count').textContent, 'Today: 1 focus session');
+  assert.equal(page.get('session-list').children.length, 1);
+  assert.equal(page.get('session-history').hidden, false);
+});
+
+test('Reset today preserves a paused break and the first focus completion after resuming counts as one', () => {
+  const start = new Date(2026, 10, 27, 12).getTime();
+  const page = openPage(start, memoryStorage, () => true);
+  page.submit('1', '1');
+  page.toggle();
+  page.toggle(start + minute + 20000);
+  assert.equal(page.get('daily-count').textContent, 'Today: 1 focus session');
+
+  page.get('reset-today').dispatchEvent(new Event('click'));
+  assert.equal(page.get('phase').textContent, 'Break');
+  assert.equal(page.get('countdown').textContent, '00:40');
+  assert.equal(page.get('toggle').textContent, 'Start');
+  assert.equal(page.get('daily-count').textContent, 'Today: 0 focus sessions');
+
+  const resume = start + 3 * minute;
+  page.runTimeouts(resume);
+  assert.equal(page.get('countdown').textContent, '00:40');
+  page.toggle();
+  assert.equal(page.get('toggle').textContent, 'Pause');
+  page.tick(resume + 40000);
+  assert.equal(page.get('phase').textContent, 'Focus');
+  assert.equal(page.get('daily-count').textContent, 'Today: 0 focus sessions');
+  page.tick(resume + 40000 + minute);
+  assert.equal(page.get('daily-count').textContent, 'Today: 1 focus session');
 });
 
 test('the goal progress bar appears on save, restores progress on reload and hides when cleared', () => {

@@ -4,7 +4,8 @@ const assert = require('node:assert');
 const { createTimer, countFocusCompletions } = require('./timer.js');
 const {
   normalizeMinutes, loadSettings, saveSettings, loadDailyGoal, saveDailyGoal,
-  getTodayCount, getTodaySessions, recordFocusComplete, hasShownGoalToday, recordGoalShown
+  getTodayCount, getTodaySessions, recordFocusComplete, hasShownGoalToday, recordGoalShown,
+  clearToday
 } = require('./settings.js');
 
 const defaults = { focusMinutes: 25, breakMinutes: 5 };
@@ -104,6 +105,57 @@ test('a corrupt goal message marker or invalid date reads as unshown', () => {
   assert.strictEqual(hasShownGoalToday(storage, now), true);
 });
 
+test('clearing today resets the count, sessions and goal marker while preserving preferences', () => {
+  const storage = memoryStorage();
+  const morning = new Date(2026, 10, 27, 0, 1);
+  const evening = new Date(2026, 10, 27, 23, 59);
+  const date = '2026-11-27';
+  const settings = { focusMinutes: 30, breakMinutes: 10 };
+  saveSettings(storage, settings);
+  saveDailyGoal(storage, 2);
+  recordFocusComplete(storage, morning);
+  recordFocusComplete(storage, morning);
+  recordGoalShown(storage, morning);
+
+  clearToday(storage, evening);
+
+  assert.deepStrictEqual(JSON.parse(storage.getItem(countKey)), { date, count: 0 });
+  assert.deepStrictEqual(JSON.parse(storage.getItem(sessionsKey)), { date, sessions: [] });
+  assert.strictEqual(getTodayCount(storage, evening), 0);
+  assert.deepStrictEqual(getTodaySessions(storage, evening), []);
+  assert.strictEqual(hasShownGoalToday(storage, evening), false);
+  assert.deepStrictEqual(loadSettings(storage), settings);
+  assert.strictEqual(loadDailyGoal(storage), 2);
+  assert.strictEqual(recordFocusComplete(storage, evening), 1);
+  assert.deepStrictEqual(getTodaySessions(storage, evening), [evening.getTime()]);
+});
+
+test('clearing today preserves records and the goal marker dated another day', () => {
+  const storage = memoryStorage();
+  const yesterday = new Date(2026, 10, 26, 23, 59);
+  const today = new Date(2026, 10, 27, 0, 1);
+  recordFocusComplete(storage, yesterday);
+  recordGoalShown(storage, yesterday);
+
+  clearToday(storage, today);
+
+  assert.strictEqual(getTodayCount(storage, yesterday), 1);
+  assert.deepStrictEqual(getTodaySessions(storage, yesterday), [yesterday.getTime()]);
+  assert.strictEqual(hasShownGoalToday(storage, yesterday), true);
+});
+
+test('clearing today with an invalid date leaves storage untouched', () => {
+  const calls = [];
+  const storage = {
+    getItem: key => calls.push(key),
+    setItem: key => calls.push(key)
+  };
+
+  clearToday(storage, new Date(NaN));
+
+  assert.deepStrictEqual(calls, []);
+});
+
 test('missing storage and read or write exceptions are handled', () => {
   const now = new Date(2026, 10, 27);
   function fail() { throw new Error('Storage unavailable'); }
@@ -117,6 +169,7 @@ test('missing storage and read or write exceptions are handled', () => {
     assert.doesNotThrow(() => recordGoalShown(storage, now));
     assert.strictEqual(getTodayCount(storage, now), 0);
     assert.strictEqual(recordFocusComplete(storage, now), 0);
+    assert.doesNotThrow(() => clearToday(storage, now));
   }
 
   const readOnlyStorage = { getItem: () => null, setItem: fail };
@@ -126,6 +179,7 @@ test('missing storage and read or write exceptions are handled', () => {
   assert.doesNotThrow(() => recordGoalShown(readOnlyStorage, now));
   assert.strictEqual(hasShownGoalToday(readOnlyStorage, now), false);
   assert.strictEqual(recordFocusComplete(readOnlyStorage, now), 0);
+  assert.doesNotThrow(() => clearToday(readOnlyStorage, now));
 });
 
 test('the daily count rolls over at local midnight', () => {
