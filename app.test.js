@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
+const { formatSessionEndTime } = require('./app.js');
 const { loadSettings, loadDailyGoal } = require('./settings.js');
 
 const scripts = ['timer.js', 'settings.js', 'shortcuts.js', 'app.js'].map(file => fs.readFileSync(__dirname + '/' + file, 'utf8'));
@@ -40,6 +41,7 @@ function openPage(startTime, getStorage) {
       writtenTitles.push(value);
     }
   });
+  document.createElement = tag => ({ tagName: tag.toUpperCase(), textContent: '' });
   document.getElementById = id => {
     if (!elements.has(id)) {
       const element = new EventTarget();
@@ -71,6 +73,10 @@ function openPage(startTime, getStorage) {
         });
       }
       if (['toggle', 'reset', 'skip-break', 'shortcuts-trigger', 'shortcuts-close'].includes(id)) element.tagName = 'BUTTON';
+      if (id === 'session-list') {
+        element.children = [];
+        element.replaceChildren = (...children) => { element.children = children; };
+      }
       if (id === 'settings') element.open = false;
       if (id === 'shortcuts-dialog') {
         element.tagName = 'DIALOG';
@@ -917,7 +923,62 @@ test('saving a goal at the current count does not trigger an announcement', () =
   assert.equal(page.statusWrites.includes(goalReached), false);
 });
 
-test('a completion on pause counts once and the counter resets at midnight while idle', () => {
+test('session end times use local hours and minutes in the requested locale', () => {
+  const endedAt = new Date(2026, 10, 27, 15, 7, 48).getTime();
+  assert.equal(formatSessionEndTime(endedAt, 'en-GB'), '15:07');
+});
+
+test('today’s session list has an accessible name and updates outside live regions', () => {
+  const markup = html.match(/<div id="session-history"[^>]*>[\s\S]*?<\/div>/)?.[0];
+  assert.match(markup, /<h2 id="session-history-title">Today’s session end times<\/h2>/);
+  assert.match(markup, /<ol\b[^>]*id="session-list"[^>]*aria-labelledby="session-history-title"/);
+  assert.doesNotMatch(markup, /aria-live|role="(?:alert|log|status)"/);
+});
+
+test('completed focus sessions appear newest first and survive a reload', () => {
+  const storage = memoryStorage();
+  const start = new Date(2026, 10, 27, 12, 0, 55).getTime();
+  const page = openPage(start, () => storage);
+  const history = page.get('session-history');
+  const list = page.get('session-list');
+  const first = formatSessionEndTime(start + minute);
+  const second = formatSessionEndTime(start + 3 * minute);
+
+  assert.equal(history.hidden, true);
+  page.submit('1', '1');
+  page.toggle();
+  page.tick(start + minute + 6000);
+  assert.equal(history.hidden, false);
+  assert.deepEqual(list.children, [{ tagName: 'LI', textContent: first }]);
+  const children = list.children;
+  page.tick(start + minute + 7000);
+  page.tick(start + 2 * minute);
+  assert.equal(list.children, children);
+
+  page.tick(start + 3 * minute);
+  assert.deepEqual(list.children.map(item => item.textContent), [second, first]);
+  const reloaded = openPage(start + 4 * minute, () => storage);
+  assert.equal(reloaded.get('session-history').hidden, false);
+  assert.deepEqual(reloaded.get('session-list').children, list.children);
+});
+
+test('the session list clears on return to a visible page after midnight', () => {
+  const storage = memoryStorage();
+  const start = new Date(2026, 10, 27, 23, 58).getTime();
+  const midnight = new Date(2026, 10, 28).getTime();
+  const page = openPage(start, () => storage);
+  page.submit('1', '1');
+  page.toggle();
+  page.toggle(start + minute);
+  assert.equal(page.get('session-history').hidden, false);
+
+  page.setHidden(true, start + minute);
+  page.setHidden(false, midnight);
+  assert.equal(page.get('session-history').hidden, true);
+  assert.deepEqual(page.get('session-list').children, []);
+});
+
+test('a completion on pause counts once and the counter and list reset at midnight while idle', () => {
   const storage = memoryStorage();
   const start = new Date(2026, 10, 27, 23, 58).getTime();
   const page = openPage(start, () => storage);
@@ -930,8 +991,14 @@ test('a completion on pause counts once and the counter resets at midnight while
   assert.equal(page.get('daily-count').textContent, 'Today: 1 focus session');
   assert.match(page.get('status').textContent, /Focus complete/);
   assert.equal(openPage(start + minute, () => storage).get('daily-count').textContent, 'Today: 1 focus session');
+  assert.equal(page.get('session-history').hidden, false);
   page.runTimeouts(start + 2 * minute);
   assert.equal(page.get('daily-count').textContent, 'Today: 0 focus sessions');
+  assert.equal(page.get('session-history').hidden, true);
+  assert.deepEqual(page.get('session-list').children, []);
+  const nextDay = openPage(start + 2 * minute, () => storage);
+  assert.equal(nextDay.get('session-history').hidden, true);
+  assert.deepEqual(nextDay.get('session-list').children, []);
 });
 
 test('late ticks count focus completions on their local day', () => {
@@ -944,6 +1011,9 @@ test('late ticks count focus completions on their local day', () => {
   // Focus ends at 23:58 and 00:00. At 00:01 the timer is back in focus.
   page.tick(midnight + minute);
   assert.equal(page.get('daily-count').textContent, 'Today: 1 focus session');
+  assert.deepEqual(page.get('session-list').children.map(item => item.textContent), [
+    formatSessionEndTime(midnight)
+  ]);
   page.tick(midnight + 2 * minute);
   assert.equal(page.get('daily-count').textContent, 'Today: 2 focus sessions');
   page.tick(midnight + 3 * minute);
