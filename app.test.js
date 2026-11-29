@@ -1130,6 +1130,10 @@ test('? opens shortcut help, suppresses app shortcuts and lets Escape restore fo
   assert.equal(page.get('countdown').textContent, '25:00');
 });
 
+test('shortcut help shows the comma key and includes a text name for Open settings', () => {
+  assert.match(html, /<dt><kbd>,<\/kbd><span class="visually-hidden">\s*comma<\/span><\/dt>\s*<dd>Open settings<\/dd>/);
+});
+
 test('the Keyboard shortcuts button opens help and Close returns focus to the button', () => {
   const page = openPage(new Date(2026, 10, 27, 12).getTime(), memoryStorage);
   const trigger = page.get('shortcuts-trigger');
