@@ -1083,6 +1083,50 @@ test('S leaves Settings closed', () => {
   }
 });
 
+for (const paused of [false, true]) {
+  test(`S skips a ${paused ? 'paused' : 'running'} break`, () => {
+    const start = new Date(2026, 10, 27, 12).getTime();
+    const page = openPage(start, memoryStorage);
+    const skipBreak = page.get('skip-break');
+    page.submit('7', '3');
+    page.toggle();
+    page.tick(start + 7 * minute);
+    if (paused) page.toggle();
+    page.get('reset').focus();
+
+    assert.equal(page.keydown('s'), true);
+    assert.equal(skipBreak.hidden, true);
+    assert.equal(page.get('phase').textContent, 'Focus');
+    assert.equal(page.get('countdown').textContent, '07:00');
+    assert.equal(page.get('toggle').textContent, 'Pause');
+    assert.equal(page.get('status').textContent, 'Break skipped. Time to focus.');
+    assert.equal(page.activeElement(), page.get('toggle'));
+
+    page.tick(start + 7 * minute + 1000);
+    assert.equal(page.get('countdown').textContent, '06:59');
+  });
+}
+
+test('S leaves a running focus session, its status and keyboard focus alone', () => {
+  const start = new Date(2026, 10, 27, 12).getTime();
+  const page = openPage(start, memoryStorage);
+  const reset = page.get('reset');
+  page.submit('1', '1', '1');
+  page.toggle();
+  page.tick(start + minute);
+  page.tick(start + 2 * minute + 1000);
+  reset.focus();
+  const statusWriteCount = page.statusWrites.length;
+
+  assert.equal(page.keydown('s'), false);
+  assert.equal(page.get('phase').textContent, 'Focus');
+  assert.equal(page.get('countdown').textContent, '00:59');
+  assert.equal(page.get('toggle').textContent, 'Pause');
+  assert.equal(page.get('status').textContent, goalReached);
+  assert.equal(page.statusWrites.length, statusWriteCount);
+  assert.equal(page.activeElement(), reset);
+});
+
 test('shortcut keys leave the timer and focus alone while typing in an input', () => {
   const start = new Date(2026, 10, 27, 12).getTime();
   const page = openPage(start, memoryStorage);
@@ -1132,6 +1176,10 @@ test('? opens shortcut help, suppresses app shortcuts and lets Escape restore fo
 
 test('shortcut help shows the comma key and includes a text name for Open settings', () => {
   assert.match(html, /<dt><kbd>,<\/kbd><span class="visually-hidden">\s*comma<\/span><\/dt>\s*<dd>Open settings<\/dd>/);
+});
+
+test('shortcut help lists S as Skip break', () => {
+  assert.match(html, /<dt><kbd>S<\/kbd><\/dt>\s*<dd>Skip break<\/dd>/);
 });
 
 test('the Keyboard shortcuts button opens help and Close returns focus to the button', () => {

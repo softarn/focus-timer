@@ -337,11 +337,12 @@
   document.addEventListener('keydown', function (event) {
     if (els.shortcutsDialog.open) return;
     var action = PomodoroShortcuts.actionFor(event);
-    if (action === null) return;
+    if (action === null || (action === 'skip-break' && els.skipBreak.hidden)) return;
     event.preventDefault();
 
     if (action === 'toggle') toggleTimer();
     else if (action === 'reset') resetTimer();
+    else if (action === 'skip-break') skipBreak();
     else if (action === 'help') openShortcuts();
     else if (action === 'settings') {
       els.settings.open = true;
