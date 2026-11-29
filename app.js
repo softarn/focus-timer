@@ -62,6 +62,7 @@
     sessionList: document.getElementById('session-list'),
     settings: document.getElementById('settings'),
     settingsForm: document.getElementById('settings-form'),
+    resetToday: document.getElementById('reset-today'),
     focusMinutes: document.getElementById('focus-minutes'),
     breakMinutes: document.getElementById('break-minutes'),
     dailyGoal: document.getElementById('daily-goal'),
@@ -177,6 +178,17 @@
     render();
     refreshToday();
     setStatus('Settings saved.', true, 3000);
+  });
+  els.resetToday.addEventListener('click', function () {
+    try {
+      if (!window.confirm('Clear today’s sessions?')) return;
+    } catch (e) {
+      return;
+    }
+    var now = Date.now();
+    PomodoroSettings.clearToday(storage, now);
+    renderToday(now);
+    setStatus('Today’s sessions cleared.', true, 3000);
   });
 
   function chime() {

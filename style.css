@@ -169,6 +169,10 @@ body {
   gap: 8px;
   padding: 0 12px 12px;
 }
+#reset-today {
+  justify-self: start;
+  margin-top: 12px;
+}
 .settings-field {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 5rem;
