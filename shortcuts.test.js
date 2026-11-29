@@ -3,19 +3,23 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { actionFor } = require('./shortcuts.js');
 
-test('maps Space, either case of R and S, and a shifted question mark', () => {
+test('maps Space, either case of R, comma and a shifted question mark', () => {
   assert.equal(actionFor({ key: ' ' }), 'toggle');
   assert.equal(actionFor({ key: 'r' }), 'reset');
   assert.equal(actionFor({ key: 'R', shiftKey: true }), 'reset');
-  assert.equal(actionFor({ key: 's' }), 'settings');
-  assert.equal(actionFor({ key: 'S', shiftKey: true }), 'settings');
+  assert.equal(actionFor({ key: ',' }), 'settings');
   assert.equal(actionFor({ key: '?', shiftKey: true }), 'help');
   assert.equal(actionFor({ key: 'Enter' }), null);
 });
 
+test('leaves either case of S unmapped', () => {
+  assert.equal(actionFor({ key: 's' }), null);
+  assert.equal(actionFor({ key: 'S', shiftKey: true }), null);
+});
+
 test('ignores keys with Ctrl, Cmd or Alt held or on repeat', () => {
   for (const flag of ['ctrlKey', 'metaKey', 'altKey', 'repeat']) {
-    for (const key of [' ', 'r', 's', '?']) {
+    for (const key of [' ', 'r', ',', '?']) {
       assert.equal(actionFor({ key, [flag]: true }), null, flag);
     }
   }
@@ -29,7 +33,7 @@ test('ignores shortcut keys in text entry elements', () => {
     { tagName: 'SPAN', isContentEditable: true }
   ];
   for (const target of targets) {
-    for (const key of [' ', 'r', 's', '?']) {
+    for (const key of [' ', 'r', ',', '?']) {
       assert.equal(actionFor({ key, target }), null, target.tagName);
     }
   }

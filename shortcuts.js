@@ -20,8 +20,7 @@
       case ' ': return tagName === 'button' || tagName === 'summary' ? null : 'toggle';
       case 'r':
       case 'R': return 'reset';
-      case 's':
-      case 'S': return 'settings';
+      case ',': return 'settings';
       case '?': return 'help';
       default: return null;
     }

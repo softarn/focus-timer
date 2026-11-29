@@ -1065,13 +1065,22 @@ test('R resets the timer and prevents the default action', () => {
   assertTitle(page, 'Focus Timer');
 });
 
-test('S opens Settings, focuses Focus minutes and prevents the default action', () => {
+test('comma opens Settings, focuses Focus minutes and prevents the default action', () => {
   const page = openPage(new Date(2026, 10, 27, 12).getTime(), memoryStorage);
   assert.equal(page.get('settings').open, false);
 
-  assert.equal(page.keydown('S'), true);
+  assert.equal(page.keydown(','), true);
   assert.equal(page.get('settings').open, true);
   assert.equal(page.activeElement(), page.get('focus-minutes'));
+});
+
+test('S leaves Settings closed', () => {
+  const page = openPage(new Date(2026, 10, 27, 12).getTime(), memoryStorage);
+
+  for (const key of ['s', 'S']) {
+    assert.equal(page.keydown(key), false, key);
+    assert.equal(page.get('settings').open, false, key);
+  }
 });
 
 test('shortcut keys leave the timer and focus alone while typing in an input', () => {
@@ -1079,11 +1088,11 @@ test('shortcut keys leave the timer and focus alone while typing in an input', (
   const page = openPage(start, memoryStorage);
   page.toggle();
   page.tick(start + 1000);
-  page.keydown('s');
+  page.keydown(',');
   const input = page.get('break-minutes');
   input.focus();
 
-  for (const key of [' ', 'r', 's', '?']) {
+  for (const key of [' ', 'r', ',', '?']) {
     assert.equal(page.keydown(key), false, key);
     assert.equal(page.get('toggle').textContent, 'Pause');
     assert.equal(page.get('countdown').textContent, '24:59');
@@ -1106,7 +1115,7 @@ test('? opens shortcut help, suppresses app shortcuts and lets Escape restore fo
   assert.equal(page.keydown(' '), false);
 
   dialog.focus();
-  for (const key of [' ', 'R', 'S', '?']) {
+  for (const key of [' ', 'R', ',', '?']) {
     assert.equal(page.keydown(key), false, key);
     assert.equal(page.get('toggle').textContent, 'Pause');
     assert.equal(page.get('countdown').textContent, '24:59');
