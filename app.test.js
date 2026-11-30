@@ -187,7 +187,7 @@ function assertTitle(page, expected) {
 test('the countdown ring shrinks with the remaining time and holds while paused', () => {
   assert.match(html, /<svg class="countdown-ring"[^>]*aria-hidden="true"/);
   const start = new Date(2026, 10, 27, 12).getTime();
-  const page = openPage(start, memoryStorage);
+  const page = openPage(start, memoryStorage, () => true);
   const ring = page.get('ring-progress');
   const offset = () => ring.getAttribute('stroke-dashoffset');
   assert.equal(offset(), '0');
@@ -284,7 +284,7 @@ test('the tab title stays on Focus when paused before the first tick', () => {
 
 test('resetting during a running break restores the default tab title', () => {
   const start = new Date(2026, 10, 27, 12).getTime();
-  const page = openPage(start, memoryStorage);
+  const page = openPage(start, memoryStorage, () => true);
   page.toggle();
   page.tick(start + 25 * minute + 1000);
   assert.equal(page.get('toggle').textContent, 'Pause');
@@ -471,7 +471,7 @@ test('skipping a break that stayed paused past its deadline starts a full focus 
 for (const paused of [false, true]) {
   test(`Reset after skipping a ${paused ? 'paused' : 'running'} break hides the button and restores the title`, () => {
     const start = new Date(2026, 10, 27, 12).getTime();
-    const page = openPage(start, memoryStorage);
+    const page = openPage(start, memoryStorage, () => true);
     const skipBreak = page.get('skip-break');
     page.submit('1', '1');
     page.toggle();
@@ -1001,7 +1001,7 @@ test('timer controls dismiss a goal message that is already visible', () => {
     [page => page.skipBreak(), 'Break skipped. Time to focus.']
   ];
   for (const [act, expectedStatus] of actions) {
-    const page = openPage(start, memoryStorage);
+    const page = openPage(start, memoryStorage, () => true);
     page.submit('1', '1', '1');
     page.toggle();
     page.tick(start + minute);
@@ -1179,9 +1179,63 @@ test('Space starts and pauses the timer and prevents the default action', () => 
   assertTitle(page, '24:59 · Focus');
 });
 
+for (const [control, reset] of [
+  ['Reset button', page => page.get('reset').dispatchEvent(new Event('click'))],
+  ['R key', page => assert.equal(page.keydown('R'), true)]
+]) {
+  for (const [phase, elapsed] of [['Focus', 0], ['Break', 7 * minute]]) {
+    test(`${control} confirms reset during a running ${phase} session`, () => {
+      const start = new Date(2026, 10, 27, 12).getTime();
+      const prompts = [];
+      const page = openPage(start, memoryStorage, message => {
+        prompts.push(message);
+        return prompts.length === 2;
+      });
+      page.submit('7', '3');
+      page.toggle();
+      page.tick(start + elapsed + 1000);
+      const countdown = page.get('countdown');
+      assert.equal(countdown.textContent, phase === 'Focus' ? '06:59' : '02:59');
+
+      reset(page);
+      assert.deepEqual(prompts, ['Reset this session?']);
+      assert.equal(page.get('phase').textContent, phase);
+      assert.equal(page.get('toggle').textContent, 'Pause');
+      assert.equal(countdown.textContent, phase === 'Focus' ? '06:59' : '02:59');
+      page.tick(start + elapsed + 2000);
+      assert.equal(countdown.textContent, phase === 'Focus' ? '06:58' : '02:58');
+
+      reset(page);
+      assert.deepEqual(prompts, ['Reset this session?', 'Reset this session?']);
+      assert.equal(page.get('phase').textContent, 'Focus');
+      assert.equal(page.get('toggle').textContent, 'Start');
+      assert.equal(countdown.textContent, '07:00');
+    });
+  }
+
+  test(`${control} resets immediately before starting and while paused`, () => {
+    const start = new Date(2026, 10, 27, 12).getTime();
+    const prompts = [];
+    const page = openPage(start, memoryStorage, message => prompts.push(message));
+    page.submit('7', '3');
+    reset(page);
+    assert.equal(page.get('status').textContent, '');
+    assert.equal(page.get('countdown').textContent, '07:00');
+
+    page.toggle();
+    page.toggle(start + 1000);
+    assert.equal(page.get('countdown').textContent, '06:59');
+    reset(page);
+    assert.deepEqual(prompts, []);
+    assert.equal(page.get('toggle').textContent, 'Start');
+    assert.equal(page.get('countdown').textContent, '07:00');
+    assertTitle(page, 'Focus Timer');
+  });
+}
+
 test('R resets the timer and prevents the default action', () => {
   const start = new Date(2026, 10, 27, 12).getTime();
-  const page = openPage(start, memoryStorage);
+  const page = openPage(start, memoryStorage, () => true);
   page.toggle();
   page.tick(start + 1000);
   assertTitle(page, '24:59 · Focus');
@@ -1273,7 +1327,7 @@ test('shortcut keys leave the timer and focus alone while typing in an input', (
 
 test('? opens shortcut help, suppresses app shortcuts and lets Escape restore focus', () => {
   const start = new Date(2026, 10, 27, 12).getTime();
-  const page = openPage(start, memoryStorage);
+  const page = openPage(start, memoryStorage, () => true);
   const dialog = page.get('shortcuts-dialog');
   const reset = page.get('reset');
   reset.focus();
