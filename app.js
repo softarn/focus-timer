@@ -305,6 +305,13 @@
   }
 
   function resetTimer() {
+    if (timer.getState().running) {
+      try {
+        if (!window.confirm('Reset this session?')) return;
+      } catch (e) {
+        return;
+      }
+    }
     timer.reset();
     stopLoop();
     setStatus('', false);
