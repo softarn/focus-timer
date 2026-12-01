@@ -8,7 +8,7 @@ const {
   clearToday
 } = require('./settings.js');
 
-const defaults = { focusMinutes: 25, breakMinutes: 5 };
+const defaults = { focusMinutes: 25, breakMinutes: 5, longBreakMinutes: 15 };
 const countKey = 'focus-timer.daily-count';
 const sessionsKey = 'focus-timer.daily-sessions';
 
@@ -39,19 +39,29 @@ test('settings start at defaults and save whole minutes within the limits', () =
       storage.setItem(key, value);
     }
   };
-  saveSettings(capturingStorage, { focusMinutes: 91, breakMinutes: 4.5 });
-  assert.deepStrictEqual(stored, { focusMinutes: 90, breakMinutes: 5 });
+  saveSettings(capturingStorage, { focusMinutes: 91, breakMinutes: 4.5, longBreakMinutes: 20.5 });
+  assert.deepStrictEqual(stored, { focusMinutes: 90, breakMinutes: 5, longBreakMinutes: 21 });
   assert.deepStrictEqual(loadSettings(storage), stored);
 
   saveSettings(storage, { focusMinutes: 10, breakMinutes: 'bad' });
   assert.deepStrictEqual(loadSettings(storage), defaults);
 });
 
-test('saved numeric minutes are normalized and corrupt settings return both defaults', () => {
+test('saved numeric minutes are normalized and corrupt settings return defaults', () => {
   const storage = { getItem: () => '{"focusMinutes":0,"breakMinutes":8.7}' };
-  assert.deepStrictEqual(loadSettings(storage), { focusMinutes: 1, breakMinutes: 9 });
+  assert.deepStrictEqual(loadSettings(storage), { focusMinutes: 1, breakMinutes: 9, longBreakMinutes: 15 });
   for (const saved of ['{', 'null', '[]', '{"focusMinutes":15}', '{"focusMinutes":"15","breakMinutes":2}']) {
     assert.deepStrictEqual(loadSettings({ getItem: () => saved }), defaults);
+  }
+});
+
+test('old settings and invalid stored long breaks load with the default long break', () => {
+  const storage = memoryStorage();
+  for (const longBreakMinutes of [undefined, '20', null, false]) {
+    storage.setItem('focus-timer.settings', JSON.stringify({
+      focusMinutes: 12, breakMinutes: 3, longBreakMinutes
+    }));
+    assert.deepStrictEqual(loadSettings(storage), { focusMinutes: 12, breakMinutes: 3, longBreakMinutes: 15 });
   }
 });
 
@@ -110,7 +120,7 @@ test('clearing today resets the count, sessions and goal marker while preserving
   const morning = new Date(2026, 10, 27, 0, 1);
   const evening = new Date(2026, 10, 27, 23, 59);
   const date = '2026-11-27';
-  const settings = { focusMinutes: 30, breakMinutes: 10 };
+  const settings = { focusMinutes: 30, breakMinutes: 10, longBreakMinutes: 20 };
   saveSettings(storage, settings);
   saveDailyGoal(storage, 2);
   recordFocusComplete(storage, morning);
@@ -327,7 +337,7 @@ test('a fresh settings script reads saved sessions, goal and marker alongside se
   const fs = require('node:fs');
   const storage = memoryStorage();
   const now = new Date(2026, 10, 27);
-  const settings = { focusMinutes: 30, breakMinutes: 10 };
+  const settings = { focusMinutes: 30, breakMinutes: 10, longBreakMinutes: 20 };
   saveSettings(storage, settings);
   recordFocusComplete(storage, now);
   saveDailyGoal(storage, 6);

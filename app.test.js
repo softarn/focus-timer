@@ -63,7 +63,7 @@ function openPage(startTime, getStorage, confirm) {
       Object.defineProperty(element, 'valueAsNumber', {
         get: () => element.value === '' ? NaN : Number(element.value)
       });
-      if (['focus-minutes', 'break-minutes', 'daily-goal'].includes(id)) element.tagName = 'INPUT';
+      if (['focus-minutes', 'break-minutes', 'long-break-minutes', 'daily-goal'].includes(id)) element.tagName = 'INPUT';
       if (id === 'status') {
         classes.add('visually-hidden');
         let status = '';
@@ -143,9 +143,10 @@ function openPage(startTime, getStorage, confirm) {
       }
       return event.defaultPrevented;
     },
-    submit(focus, rest, goal = get('daily-goal').value) {
+    submit(focus, rest, goal = get('daily-goal').value, longRest = get('long-break-minutes').value) {
       get('focus-minutes').value = focus;
       get('break-minutes').value = rest;
+      get('long-break-minutes').value = longRest;
       get('daily-goal').value = goal;
       assert.equal(get('settings-form').dispatchEvent(new Event('submit', { cancelable: true })), false);
     },
@@ -180,7 +181,7 @@ function openPage(startTime, getStorage, confirm) {
 function assertTitle(page, expected) {
   assert.equal(page.title, expected);
   for (const title of page.writtenTitles) {
-    assert.match(title, /^(?:Focus Timer|(?:0|[1-9]\d*):[0-5]\d · (?:Focus|Break))$/);
+    assert.match(title, /^(?:Focus Timer|(?:0|[1-9]\d*):[0-5]\d · (?:Focus|Break|Long break))$/);
   }
 }
 
@@ -529,7 +530,7 @@ for (const paused of [false, true]) {
 
     // A late tick across two more 3 + 2 minute cycles counts each focus once.
     page.tick(skipTime + 13 * minute + 10000);
-    assertTitle(page, '1:50 · Break');
+    assertTitle(page, '14:50 · Long break');
     assert.equal(page.get('daily-count').textContent, 'Today: 4 focus sessions, 10 min focused');
   });
 }
@@ -650,9 +651,9 @@ test('a late refresh shows the phase and remaining time after several phase chan
   // Three full cycles, then 17 seconds into focus (six phase changes).
   page.tick(start + 9 * minute + 17000);
   assertTitle(page, '1:43 · Focus');
-  // Three more phase changes land 11 seconds into a break.
+  // The next refresh lands 3 minutes and 11 seconds into the fourth break.
   page.tick(start + 14 * minute + 11000);
-  assertTitle(page, '0:49 · Break');
+  assertTitle(page, '11:49 · Long break');
 });
 
 test('the tab title matches the countdown on the next refresh after the page becomes visible', () => {
@@ -675,7 +676,7 @@ test('the tab title matches the countdown on the next refresh after the page bec
   assert.equal(page.get('phase').textContent, 'Break');
 });
 
-test('only a valid settings pair changes the timer and survives reload', () => {
+test('only valid settings change the timer and survive reload', () => {
   const storage = memoryStorage();
   const now = new Date(2026, 10, 27, 12).getTime();
   const page = openPage(now, () => storage);
@@ -691,7 +692,7 @@ test('only a valid settings pair changes the timer and survives reload', () => {
     assert.match(page.get('focus-error').textContent, /whole number from 1 to 90/);
     assert.equal(page.activeElement(), page.get('focus-minutes'));
     assert.equal(page.get('countdown').textContent, '90:00');
-    assert.deepEqual(loadSettings(storage), { focusMinutes: 90, breakMinutes: 1 });
+    assert.deepEqual(loadSettings(storage), { focusMinutes: 90, breakMinutes: 1, longBreakMinutes: 15 });
   }
 
   page.submit('1', '91');
@@ -706,6 +707,49 @@ test('only a valid settings pair changes the timer and survives reload', () => {
   assert.equal(reloaded.get('countdown').textContent, '90:00');
 });
 
+test('long break minutes default to 15 and valid edits survive reload', () => {
+  const storage = memoryStorage();
+  const now = new Date(2026, 10, 27, 12).getTime();
+  const page = openPage(now, () => storage);
+  assert.match(html, /<label for="long-break-minutes">Long break \(minutes\)<\/label>/);
+  assert.match(html, /<input id="long-break-minutes" type="number" min="1" max="90" step="1"[^>]* required aria-describedby="long-break-error">/);
+  assert.match(html, /<div class="settings-errors"[^>]*>[^]*?<p id="long-break-error"><\/p>/);
+  assert.equal(page.get('long-break-minutes').value, 15);
+  page.submit('12', '3', '', '20');
+  assert.deepEqual(loadSettings(storage), { focusMinutes: 12, breakMinutes: 3, longBreakMinutes: 20 });
+  assert.equal(openPage(now, () => storage).get('long-break-minutes').value, 20);
+});
+
+test('invalid long break minutes leave saved settings untouched and respect field focus order', () => {
+  const storage = memoryStorage();
+  const page = openPage(new Date(2026, 10, 27, 12).getTime(), () => storage);
+  const field = page.get('long-break-minutes');
+  const error = page.get('long-break-error');
+  page.submit('12', '3', '6', '20');
+
+  for (const invalid of ['0', '91', '2.5']) {
+    page.submit('30', '5', '7', invalid);
+    assert.equal(field.getAttribute('aria-invalid'), 'true');
+    assert.equal(error.textContent, 'Long break minutes must be a whole number from 1 to 90.');
+    assert.equal(page.activeElement(), field);
+    assert.equal(page.get('countdown').textContent, '12:00');
+    assert.deepEqual(loadSettings(storage), { focusMinutes: 12, breakMinutes: 3, longBreakMinutes: 20 });
+    assert.equal(loadDailyGoal(storage), 6);
+  }
+
+  for (const [focus, rest, longRest, firstInvalid] of [
+    ['0', '0', '0', 'focus-minutes'],
+    ['1', '0', '0', 'break-minutes'],
+    ['1', '1', '0', 'long-break-minutes'],
+    ['1', '1', '20', 'daily-goal']
+  ]) {
+    page.submit(focus, rest, '25', longRest);
+    assert.equal(page.activeElement(), page.get(firstInvalid));
+  }
+  assert.equal(field.getAttribute('aria-invalid'), undefined);
+  assert.equal(error.textContent, '');
+});
+
 test('three default focus sessions total 75 minutes across reloads', () => {
   const start = new Date(2026, 10, 27, 12).getTime();
   const storage = memoryStorage();
@@ -715,6 +759,162 @@ test('three default focus sessions total 75 minutes across reloads', () => {
   assert.equal(page.get('daily-count').textContent, 'Today: 3 focus sessions, 75 min focused');
   const reloaded = openPage(start + 85 * minute, () => storage);
   assert.equal(reloaded.get('daily-count').textContent, 'Today: 3 focus sessions, 75 min focused');
+});
+
+test('the fourth and eighth daily completions start long breaks that can expire or be skipped', () => {
+  const start = new Date(2026, 10, 27, 12).getTime();
+  const page = openPage(start, memoryStorage);
+  page.submit('1', '2');
+  page.toggle();
+
+  for (let session = 1; session <= 3; session++) {
+    page.tick(start + (3 * session - 2) * minute);
+    assert.equal(page.get('phase').textContent, 'Break');
+    assert.equal(page.get('countdown').textContent, '02:00');
+  }
+  const fourthEnd = start + 10 * minute;
+  page.tick(fourthEnd);
+  assert.equal(page.get('daily-count').textContent, 'Today: 4 focus sessions, 4 min focused');
+  assert.equal(page.get('phase').textContent, 'Long break');
+  assert.equal(page.get('phase').getAttribute('data-phase'), 'break');
+  const announcement = 'Focus complete. Time for a long break.';
+  assert.equal(page.get('status').textContent, announcement);
+  assert.equal(page.notifications.at(-1), announcement);
+  assert.equal(page.get('countdown').textContent, '15:00');
+  assert.equal(page.get('skip-break').hidden, false);
+
+  page.tick(fourthEnd + 15 * minute - 1000);
+  assertTitle(page, '0:01 · Long break');
+  page.tick(fourthEnd + 15 * minute);
+  assertTitle(page, '1:00 · Focus');
+
+  for (let session = 5; session <= 7; session++) {
+    page.tick(fourthEnd + (16 + 3 * (session - 5)) * minute);
+    assert.equal(page.get('phase').textContent, 'Break');
+    assert.equal(page.get('countdown').textContent, '02:00');
+  }
+  const eighthEnd = fourthEnd + 25 * minute;
+  page.tick(eighthEnd);
+  assert.equal(page.get('daily-count').textContent, 'Today: 8 focus sessions, 8 min focused');
+  assertTitle(page, '15:00 · Long break');
+  page.skipBreak(eighthEnd + 1000);
+  assertTitle(page, '1:00 · Focus');
+  assert.equal(page.get('skip-break').hidden, true);
+  assert.equal(page.get('toggle').textContent, 'Pause');
+  page.tick(eighthEnd + 2000);
+  assertTitle(page, '0:59 · Focus');
+});
+
+test('saving a new long break duration preserves the active break and uses the new value next time', () => {
+  const start = new Date(2026, 10, 27, 12).getTime();
+  const storage = memoryStorage();
+  const before = openPage(start, () => storage);
+  before.submit('1', '1', '', '6');
+  before.toggle();
+  before.tick(start + 5 * minute);
+  const reloaded = openPage(start + 5 * minute, () => storage);
+  reloaded.toggle();
+  const fourthEnd = start + 6 * minute;
+  reloaded.tick(fourthEnd + 1000);
+  assertTitle(reloaded, '5:59 · Long break');
+  const ringOffset = reloaded.get('ring-progress').getAttribute('stroke-dashoffset');
+  reloaded.submit('1', '1', '', '9');
+  assertTitle(reloaded, '5:59 · Long break');
+  assert.equal(reloaded.get('ring-progress').getAttribute('stroke-dashoffset'), ringOffset);
+  reloaded.tick(fourthEnd + 6 * minute);
+  assertTitle(reloaded, '1:00 · Focus');
+  reloaded.tick(fourthEnd + 13 * minute);
+  assertTitle(reloaded, '9:00 · Long break');
+});
+
+for (const restart of ['Reset today', 'local midnight']) {
+  test(`${restart} restarts the daily long break cycle`, () => {
+    const midnight = new Date(2026, 10, 28).getTime();
+    const start = midnight - (restart === 'Reset today' ? 10 : 1) * minute;
+    const storage = memoryStorage();
+    for (let i = 3; i >= 1; i--) recordFocusComplete(storage, start - i * minute, 1);
+    const page = openPage(start, () => storage, () => true);
+    page.submit('1', '1');
+    page.toggle();
+    if (restart === 'Reset today') {
+      page.get('reset-today').dispatchEvent(new Event('click'));
+    }
+
+    const firstEnd = start + minute;
+    page.tick(firstEnd);
+    assert.equal(page.get('daily-count').textContent, 'Today: 1 focus session, 1 min focused');
+    assertTitle(page, '1:00 · Break');
+    page.tick(firstEnd + 6 * minute);
+    assert.equal(page.get('daily-count').textContent, 'Today: 4 focus sessions, 4 min focused');
+    assertTitle(page, '15:00 · Long break');
+  });
+}
+
+test('a late tick spanning midnight uses a short break for an unrecorded completion', () => {
+  const midnight = new Date(2026, 10, 28).getTime();
+  const start = midnight - 2 * minute;
+  const storage = memoryStorage();
+  for (let i = 3; i >= 1; i--) recordFocusComplete(storage, start - i * minute, 1);
+  const page = openPage(start, () => storage);
+  page.submit('1', '2');
+  page.toggle();
+
+  page.tick(midnight);
+  assertTitle(page, '1:00 · Break');
+  assert.equal(openPage(start, () => storage).get('daily-count').textContent, 'Today: 3 focus sessions, 3 min focused');
+  assert.equal(page.get('daily-count').textContent, 'Today: 0 focus sessions, 0 min focused');
+  page.tick(midnight + 2 * minute);
+  assertTitle(page, '2:00 · Break');
+  assert.equal(page.get('daily-count').textContent, 'Today: 1 focus session, 1 min focused');
+});
+
+test('a long break already recorded before midnight keeps running into the next day', () => {
+  const midnight = new Date(2026, 10, 28).getTime();
+  const start = midnight - 2 * minute;
+  const storage = memoryStorage();
+  for (let i = 3; i >= 1; i--) recordFocusComplete(storage, start - i * minute, 1);
+  const page = openPage(start, () => storage);
+  page.submit('1', '1');
+  page.toggle();
+  page.tick(midnight - minute);
+  assertTitle(page, '15:00 · Long break');
+  page.runTimeouts(midnight);
+
+  page.tick(midnight + minute);
+  assertTitle(page, '13:00 · Long break');
+  assert.equal(page.get('daily-count').textContent, 'Today: 0 focus sessions, 0 min focused');
+  page.tick(midnight + 15 * minute);
+  assertTitle(page, '1:00 · Break');
+  assert.equal(page.get('daily-count').textContent, 'Today: 1 focus session, 1 min focused');
+});
+
+test('Reset today clears a completion that was due before the reset', () => {
+  const start = new Date(2026, 10, 27, 12).getTime();
+  const page = openPage(start, memoryStorage, () => true);
+  page.submit('1', '1');
+  page.toggle();
+  page.runTimeouts(start + minute + 1000);
+  page.get('reset-today').dispatchEvent(new Event('click'));
+  assertTitle(page, '0:59 · Break');
+  assert.equal(page.get('daily-count').textContent, 'Today: 0 focus sessions, 0 min focused');
+
+  page.tick(start + 7 * minute);
+  assertTitle(page, '1:00 · Break');
+  assert.equal(page.get('daily-count').textContent, 'Today: 3 focus sessions, 3 min focused');
+  page.tick(start + 9 * minute);
+  assertTitle(page, '15:00 · Long break');
+  assert.equal(page.get('daily-count').textContent, 'Today: 4 focus sessions, 4 min focused');
+});
+
+test('the completion notification includes the long break when the daily goal is reached', () => {
+  const start = new Date(2026, 10, 27, 12).getTime();
+  const page = openPage(start, memoryStorage);
+  page.submit('1', '1', '4');
+  page.toggle();
+  page.tick(start + 7 * minute);
+  assertTitle(page, '15:00 · Long break');
+  assert.equal(page.get('status').textContent, goalReached);
+  assert.equal(page.notifications.at(-1), 'Focus complete. Time for a long break. ' + goalReached + '.');
 });
 
 test('a late tick uses the original focus duration and attributes each completion to its local day', () => {
@@ -781,7 +981,7 @@ test('confirming Reset today clears the count, minutes, progress and history acr
   page.get('reset-today').dispatchEvent(new Event('click'));
   assert.deepEqual(prompts, ['Clear today’s sessions?']);
   assert.deepEqual(fields.map(field => field.value), drafts);
-  assert.deepEqual(loadSettings(storage), { focusMinutes: 8, breakMinutes: 2 });
+  assert.deepEqual(loadSettings(storage), { focusMinutes: 8, breakMinutes: 2, longBreakMinutes: 15 });
   assert.equal(loadDailyGoal(storage), 3);
   assert.equal(page.get('countdown').textContent, '08:00');
 
@@ -917,11 +1117,11 @@ test('the goal progress bar stays full past the goal and empties at local midnig
   page.submit('1', '1', '6');
   page.toggle();
 
-  page.tick(start + 11 * minute);
+  page.tick(start + 25 * minute);
   assert.equal(page.get('daily-count').textContent, 'Today: 6 of 6, 6 min focused');
   assert.equal(progress.max, 6);
   assert.equal(progress.value, progress.max);
-  page.tick(start + 13 * minute);
+  page.tick(start + 27 * minute);
   assert.equal(page.get('daily-count').textContent, 'Today: 7 of 6, 7 min focused');
   assert.equal(progress.max, 6);
   assert.equal(progress.value, progress.max);
@@ -951,7 +1151,7 @@ test('an invalid daily goal focuses the field and leaves all saved settings unto
     assert.equal(page.activeElement(), field);
     assert.equal(page.get('daily-count').textContent, 'Today: 0 of 6, 0 min focused');
     assert.equal(page.get('countdown').textContent, '08:00');
-    assert.deepEqual(loadSettings(storage), { focusMinutes: 8, breakMinutes: 2 });
+    assert.deepEqual(loadSettings(storage), { focusMinutes: 8, breakMinutes: 2, longBreakMinutes: 15 });
     assert.equal(loadDailyGoal(storage), 6);
   }
 
@@ -977,22 +1177,22 @@ test('reaching the daily goal is visible and announced once per local day', () =
 
   page.submit('1', '1', '6');
   page.toggle();
-  page.tick(start + 9 * minute);
+  page.tick(start + 23 * minute);
   assert.equal(page.get('daily-count').textContent, 'Today: 5 of 6, 5 min focused');
   assert.deepEqual(goalWrites(page), []);
   page.setHidden(true);
-  page.tick(start + 11 * minute);
+  page.tick(start + 25 * minute);
   assert.equal(page.get('daily-count').textContent, 'Today: 6 of 6, 6 min focused');
   assert.equal(status.textContent, goalReached);
   assert.equal(status.classList.contains('visually-hidden'), false);
   const goalNotification = 'Focus complete. ' + goalReached + '.';
   assert.equal(page.notifications.at(-1), goalNotification);
 
-  page.runTimeouts(start + 11 * minute + 4000);
+  page.runTimeouts(start + 25 * minute + 4000);
   page.setHidden(false);
   assert.equal(status.textContent, goalReached);
   assert.equal(status.classList.contains('visually-hidden'), false);
-  page.tick(start + 13 * minute);
+  page.tick(start + 27 * minute);
   assert.equal(page.get('daily-count').textContent, 'Today: 7 of 6, 7 min focused');
   assert.equal(status.textContent, goalReached);
   assert.deepEqual(page.notifications.filter(text => text === goalNotification), [goalNotification]);
@@ -1000,12 +1200,12 @@ test('reaching the daily goal is visible and announced once per local day', () =
   assert.equal(status.textContent, 'Settings saved.');
   assert.deepEqual(goalWrites(page), [goalReached]);
 
-  const reloaded = openPage(start + 13 * minute, () => storage);
+  const reloaded = openPage(start + 27 * minute, () => storage);
   assert.equal(reloaded.get('status').textContent, '');
   reloaded.submit('1', '1', '8');
   assert.equal(reloaded.get('daily-count').textContent, 'Today: 7 of 8, 7 min focused');
   reloaded.toggle();
-  reloaded.tick(start + 14 * minute);
+  reloaded.tick(start + 28 * minute);
   assert.equal(reloaded.get('daily-count').textContent, 'Today: 8 of 8, 8 min focused');
   assert.deepEqual(goalWrites(reloaded), []);
 
@@ -1014,7 +1214,7 @@ test('reaching the daily goal is visible and announced once per local day', () =
   assert.equal(reloaded.get('daily-count').textContent, 'Today: 0 of 8, 0 min focused');
   reloaded.get('reset').dispatchEvent(new Event('click'));
   reloaded.toggle();
-  reloaded.tick(midnight + 15 * minute);
+  reloaded.tick(midnight + 29 * minute);
   assert.equal(reloaded.get('daily-count').textContent, 'Today: 8 of 8, 8 min focused');
   assert.equal(reloaded.get('status').textContent, goalReached);
   assert.deepEqual(goalWrites(reloaded), [goalReached]);
@@ -1043,10 +1243,10 @@ test('a late tick can cross the goal once and an immediate phase change preserve
   const page = openPage(start, memoryStorage);
   page.submit('1', '1', '3');
   page.toggle();
-  page.tick(start + 8 * minute - 1);
+  page.tick(start + 22 * minute - 1);
   assert.equal(page.get('daily-count').textContent, 'Today: 4 of 3, 4 min focused');
   assert.equal(page.get('status').textContent, goalReached);
-  page.tick(start + 8 * minute);
+  page.tick(start + 22 * minute);
   assert.equal(page.get('phase').textContent, 'Focus');
   assert.equal(page.get('status').textContent, goalReached);
   assert.deepEqual(page.statusWrites.filter(text => text === goalReached), [goalReached]);
