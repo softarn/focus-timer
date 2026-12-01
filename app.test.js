@@ -1308,6 +1308,52 @@ test('S leaves a running focus session, its status and keyboard focus alone', ()
   assert.equal(page.activeElement(), reset);
 });
 
+test('M mutes both completion chimes while notifications continue, then restores sound', () => {
+  const start = new Date(2026, 10, 27, 12).getTime();
+  const page = openPage(start, memoryStorage);
+  page.submit('1', '1');
+  page.toggle();
+  page.tick(start + minute);
+  assert.equal(page.notesPlayed, 2);
+
+  assert.equal(page.keydown('m'), true);
+  page.tick(start + 2 * minute);
+  page.tick(start + 3 * minute);
+  assert.equal(page.notesPlayed, 2);
+  assert.deepEqual(page.notifications.slice(1), [
+    'Break over. Time to focus.',
+    'Focus complete. Time for a break.'
+  ]);
+
+  assert.equal(page.keydown('M'), true);
+  page.tick(start + 4 * minute);
+  assert.equal(page.notesPlayed, 4);
+  page.tick(start + 5 * minute);
+  assert.equal(page.notesPlayed, 6);
+});
+
+test('M ignores settings input and the chime preference survives reloads', () => {
+  const start = new Date(2026, 10, 27, 12).getTime();
+  const storage = memoryStorage();
+  const page = openPage(start, () => storage);
+  assert.equal(page.keydown('m'), true);
+  page.keydown(',');
+  assert.equal(page.activeElement(), page.get('focus-minutes'));
+  assert.equal(page.keydown('m'), false);
+  page.submit('1', '1');
+
+  const reloaded = openPage(start, () => storage);
+  reloaded.toggle();
+  reloaded.tick(start + minute);
+  assert.equal(reloaded.notesPlayed, 0);
+  assert.equal(reloaded.keydown('m'), true);
+
+  const audible = openPage(start, () => storage);
+  audible.toggle();
+  audible.tick(start + minute);
+  assert.equal(audible.notesPlayed, 2);
+});
+
 test('shortcut keys leave the timer and focus alone while typing in an input', () => {
   const start = new Date(2026, 10, 27, 12).getTime();
   const page = openPage(start, memoryStorage);
@@ -1340,7 +1386,7 @@ test('? opens shortcut help, suppresses app shortcuts and lets Escape restore fo
   assert.equal(page.keydown(' '), false);
 
   dialog.focus();
-  for (const key of [' ', 'R', ',', '?']) {
+  for (const key of [' ', 'R', 'M', ',', '?']) {
     assert.equal(page.keydown(key), false, key);
     assert.equal(page.get('toggle').textContent, 'Pause');
     assert.equal(page.get('countdown').textContent, '24:59');
@@ -1361,6 +1407,10 @@ test('shortcut help shows the comma key and includes a text name for Open settin
 
 test('shortcut help lists S as Skip break', () => {
   assert.match(html, /<dt><kbd>S<\/kbd><\/dt>\s*<dd>Skip break<\/dd>/);
+});
+
+test('shortcut help lists M for muting or unmuting the chime', () => {
+  assert.match(html, /<dt><kbd>M<\/kbd><\/dt>\s*<dd>Mute or unmute chime<\/dd>/);
 });
 
 test('the Keyboard shortcuts button opens help and Close returns focus to the button', () => {

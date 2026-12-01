@@ -22,6 +22,8 @@
       case 'R': return 'reset';
       case 's':
       case 'S': return 'skip-break';
+      case 'm':
+      case 'M': return 'toggle-chime';
       case ',': return 'settings';
       case '?': return 'help';
       default: return null;
