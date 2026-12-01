@@ -24,10 +24,16 @@
   function normalizeSettings(settings) {
     var focusMinutes = normalizeMinutes(settings && settings.focusMinutes);
     var breakMinutes = normalizeMinutes(settings && settings.breakMinutes);
+    var longBreakMinutes = normalizeMinutes(settings && settings.longBreakMinutes);
     if (focusMinutes === null || breakMinutes === null) {
-      return { focusMinutes: 25, breakMinutes: 5 };
+      focusMinutes = 25;
+      breakMinutes = 5;
     }
-    return { focusMinutes: focusMinutes, breakMinutes: breakMinutes };
+    return {
+      focusMinutes: focusMinutes,
+      breakMinutes: breakMinutes,
+      longBreakMinutes: longBreakMinutes === null ? 15 : longBreakMinutes
+    };
   }
 
   function loadSettings(storage) {

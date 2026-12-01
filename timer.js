@@ -11,6 +11,7 @@
 
   var FOCUS_MS = 25 * 60 * 1000;
   var BREAK_MS = 5 * 60 * 1000;
+  var LONG_BREAK_MS = 15 * 60 * 1000;
 
   function formatTime(ms) {
     var totalSeconds = Math.ceil(Math.max(0, ms) / 1000);
@@ -19,10 +20,15 @@
     return (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
   }
 
+  function formatPhase(state) {
+    if (state.phase === 'focus') return 'Focus';
+    return state.isLongBreak ? 'Long break' : 'Break';
+  }
+
   function formatTitle(state) {
     if (!state.hasStarted) return 'Focus Timer';
     var time = formatTime(state.remainingMs).replace(/^0/, '');
-    return time + ' · ' + (state.phase === 'focus' ? 'Focus' : 'Break');
+    return time + ' · ' + formatPhase(state);
   }
 
   function countFocusCompletions(phaseBeforeTick, switches) {
@@ -33,9 +39,11 @@
     options = options || {};
     var durations = {
       focus: options.focusMs || FOCUS_MS,
-      break: options.breakMs || BREAK_MS
+      break: options.breakMs || BREAK_MS,
+      longBreak: options.longBreakMs || LONG_BREAK_MS
     };
     var phase = 'focus';
+    var isLongBreak = false;
     // Keep the current phase's starting duration even if settings change.
     var phaseDuration = durations.focus;
     var remaining = phaseDuration;
@@ -46,7 +54,8 @@
     // Advance by the time elapsed since the last timestamp. Elapsed time is
     // measured from timestamps, so late ticks never lose time; overshoot
     // carries into the next phase. Reports each focus end time and duration
-    // to the optional callback. Returns the number of phase switches.
+    // to the optional callback, which can return true to select a long break.
+    // Returns the number of phase switches.
     function tick(now, onFocusComplete) {
       if (!running) return 0;
       var elapsed = Math.max(0, now - lastTs);
@@ -54,11 +63,10 @@
       remaining -= elapsed;
       var switches = 0;
       while (remaining <= 0) {
-        if (phase === 'focus' && onFocusComplete) {
-          onFocusComplete(now + remaining, phaseDuration);
-        }
+        isLongBreak = phase === 'focus' && !!onFocusComplete &&
+          onFocusComplete(now + remaining, phaseDuration) === true;
         phase = phase === 'focus' ? 'break' : 'focus';
-        phaseDuration = durations[phase];
+        phaseDuration = isLongBreak ? durations.longBreak : durations[phase];
         remaining += phaseDuration;
         switches++;
       }
@@ -80,6 +88,7 @@
       skipBreak: function (now) {
         if (phase !== 'break') return;
         phase = 'focus';
+        isLongBreak = false;
         phaseDuration = durations.focus;
         remaining = phaseDuration;
         running = true;
@@ -87,6 +96,7 @@
       },
       reset: function () {
         phase = 'focus';
+        isLongBreak = false;
         phaseDuration = durations.focus;
         remaining = phaseDuration;
         running = false;
@@ -95,10 +105,13 @@
       setDurations: function (options) {
         var focusMs = options.focusMs;
         var breakMs = options.breakMs;
+        var longBreakMs = options.longBreakMs === undefined ? durations.longBreak : options.longBreakMs;
         if (!Number.isFinite(focusMs) || focusMs <= 0 ||
-            !Number.isFinite(breakMs) || breakMs <= 0) return;
+            !Number.isFinite(breakMs) || breakMs <= 0 ||
+            !Number.isFinite(longBreakMs) || longBreakMs <= 0) return;
         durations.focus = focusMs;
         durations.break = breakMs;
+        durations.longBreak = longBreakMs;
         if (!hasStarted) {
           phaseDuration = focusMs;
           remaining = phaseDuration;
@@ -108,6 +121,7 @@
       getState: function () {
         return {
           phase: phase,
+          isLongBreak: isLongBreak,
           running: running,
           hasStarted: hasStarted,
           remainingMs: remaining,
@@ -123,6 +137,7 @@
     BREAK_MS: BREAK_MS,
     createTimer: createTimer,
     formatTime: formatTime,
+    formatPhase: formatPhase,
     formatTitle: formatTitle,
     countFocusCompletions: countFocusCompletions
   };

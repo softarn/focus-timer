@@ -40,7 +40,11 @@
   }
 
   function toDurations(settings) {
-    return { focusMs: settings.focusMinutes * 60000, breakMs: settings.breakMinutes * 60000 };
+    return {
+      focusMs: settings.focusMinutes * 60000,
+      breakMs: settings.breakMinutes * 60000,
+      longBreakMs: settings.longBreakMinutes * 60000
+    };
   }
 
   var storage = getStorage();
@@ -65,15 +69,16 @@
     resetToday: document.getElementById('reset-today'),
     focusMinutes: document.getElementById('focus-minutes'),
     breakMinutes: document.getElementById('break-minutes'),
+    longBreakMinutes: document.getElementById('long-break-minutes'),
     dailyGoal: document.getElementById('daily-goal'),
     focusError: document.getElementById('focus-error'),
     breakError: document.getElementById('break-error'),
+    longBreakError: document.getElementById('long-break-error'),
     goalError: document.getElementById('goal-error'),
     shortcutsTrigger: document.getElementById('shortcuts-trigger'),
     shortcutsDialog: document.getElementById('shortcuts-dialog'),
     shortcutsClose: document.getElementById('shortcuts-close')
   };
-  var LABELS = { focus: 'Focus', break: 'Break' };
   var GOAL_REACHED = 'Goal reached — nice work';
   var intervalId = null;
   var audioCtx = null;
@@ -83,7 +88,7 @@
 
   function render(animateRing) {
     var s = timer.getState();
-    els.phase.textContent = LABELS[s.phase];
+    els.phase.textContent = PomodoroTimer.formatPhase(s);
     els.phase.setAttribute('data-phase', s.phase);
     els.countdown.textContent = s.display;
     els.ringProgress.classList.toggle('is-ticking', animateRing === true);
@@ -159,18 +164,25 @@
 
   els.focusMinutes.value = savedSettings.focusMinutes;
   els.breakMinutes.value = savedSettings.breakMinutes;
+  els.longBreakMinutes.value = savedSettings.longBreakMinutes;
   els.dailyGoal.value = dailyGoal === null ? '' : dailyGoal;
   els.settingsForm.addEventListener('submit', function (event) {
     event.preventDefault();
     var focusValid = validateNumber(els.focusMinutes, els.focusError, 'Focus minutes');
     var breakValid = validateNumber(els.breakMinutes, els.breakError, 'Break minutes');
+    var longBreakValid = validateNumber(els.longBreakMinutes, els.longBreakError, 'Long break minutes');
     var goalValid = validateNumber(els.dailyGoal, els.goalError, 'Daily goal', true);
-    if (!focusValid || !breakValid || !goalValid) {
-      var firstInvalid = !focusValid ? els.focusMinutes : !breakValid ? els.breakMinutes : els.dailyGoal;
+    var firstInvalid = (!focusValid && els.focusMinutes) || (!breakValid && els.breakMinutes) ||
+      (!longBreakValid && els.longBreakMinutes) || (!goalValid && els.dailyGoal);
+    if (firstInvalid) {
       firstInvalid.focus();
       return;
     }
-    var settings = { focusMinutes: els.focusMinutes.valueAsNumber, breakMinutes: els.breakMinutes.valueAsNumber };
+    var settings = {
+      focusMinutes: els.focusMinutes.valueAsNumber,
+      breakMinutes: els.breakMinutes.valueAsNumber,
+      longBreakMinutes: els.longBreakMinutes.valueAsNumber
+    };
     var goal = els.dailyGoal.value === '' ? null : els.dailyGoal.valueAsNumber;
     PomodoroSettings.saveSettings(storage, settings);
     PomodoroSettings.saveDailyGoal(storage, goal);
@@ -234,8 +246,11 @@
     } catch (e) { /* ignore */ }
   }
 
-  function onPhaseEnd(phase, goalReached) {
-    var text = phase === 'break' ? 'Focus complete. Time for a break.' : 'Break over. Time to focus.';
+  function onPhaseEnd(state, goalReached) {
+    var text = 'Break over. Time to focus.';
+    if (state.phase === 'break') {
+      text = state.isLongBreak ? 'Focus complete. Long break.' : 'Focus complete. Time for a break.';
+    }
     if (goalReached) setStatus(GOAL_REACHED, true);
     else setPhaseStatus(text);
     chime();
@@ -246,11 +261,23 @@
     var midnight;
     var previousCount;
     var count;
+    var pastMidnight;
+    var pastCount;
     var switches = timer.tick(now, function (endedAt, durationMs) {
       if (midnight === undefined) midnight = new Date(now).setHours(0, 0, 0, 0);
-      if (endedAt < midnight) return;
+      if (endedAt < midnight) {
+        // Account for earlier breaks during catch-up without changing today's totals.
+        var endedDay = new Date(endedAt).setHours(0, 0, 0, 0);
+        if (endedDay !== pastMidnight) {
+          pastMidnight = endedDay;
+          pastCount = PomodoroSettings.getTodayCount(storage, endedAt);
+        }
+        pastCount++;
+        return pastCount % 4 === 0;
+      }
       if (previousCount === undefined) previousCount = PomodoroSettings.getTodayCount(storage, now);
       count = PomodoroSettings.recordFocusComplete(storage, endedAt, durationMs / 60000);
+      return count > 0 && count % 4 === 0;
     });
     if (switches === 0) return 0;
 
@@ -264,7 +291,7 @@
         goalReached = true;
       }
     }
-    onPhaseEnd(state.phase, goalReached);
+    onPhaseEnd(state, goalReached);
     return switches;
   }
 
