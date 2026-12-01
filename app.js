@@ -199,7 +199,10 @@
       return;
     }
     var now = Date.now();
+    // Settle any completion due before the reset so it cannot count toward the new cycle.
+    advance(now);
     PomodoroSettings.clearToday(storage, now);
+    render();
     renderToday(now);
     setStatus('Today’s sessions cleared.', true, 3000);
   });
@@ -249,32 +252,22 @@
   function onPhaseEnd(state, goalReached) {
     var text = 'Break over. Time to focus.';
     if (state.phase === 'break') {
-      text = state.isLongBreak ? 'Focus complete. Long break.' : 'Focus complete. Time for a break.';
+      text = state.isLongBreak ? 'Focus complete. Time for a long break.' : 'Focus complete. Time for a break.';
     }
     if (goalReached) setStatus(GOAL_REACHED, true);
     else setPhaseStatus(text);
     chime();
-    notify(goalReached ? 'Focus complete. ' + GOAL_REACHED + '.' : text);
+    var goalNotification = (state.isLongBreak ? text : 'Focus complete.') + ' ' + GOAL_REACHED + '.';
+    notify(goalReached ? goalNotification : text);
   }
 
   function advance(now) {
     var midnight;
     var previousCount;
     var count;
-    var pastMidnight;
-    var pastCount;
     var switches = timer.tick(now, function (endedAt, durationMs) {
       if (midnight === undefined) midnight = new Date(now).setHours(0, 0, 0, 0);
-      if (endedAt < midnight) {
-        // Account for earlier breaks during catch-up without changing today's totals.
-        var endedDay = new Date(endedAt).setHours(0, 0, 0, 0);
-        if (endedDay !== pastMidnight) {
-          pastMidnight = endedDay;
-          pastCount = PomodoroSettings.getTodayCount(storage, endedAt);
-        }
-        pastCount++;
-        return pastCount % 4 === 0;
-      }
+      if (endedAt < midnight) return false;
       if (previousCount === undefined) previousCount = PomodoroSettings.getTodayCount(storage, now);
       count = PomodoroSettings.recordFocusComplete(storage, endedAt, durationMs / 60000);
       return count > 0 && count % 4 === 0;

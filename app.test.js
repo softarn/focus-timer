@@ -777,7 +777,9 @@ test('the fourth and eighth daily completions start long breaks that can expire 
   assert.equal(page.get('daily-count').textContent, 'Today: 4 focus sessions, 4 min focused');
   assert.equal(page.get('phase').textContent, 'Long break');
   assert.equal(page.get('phase').getAttribute('data-phase'), 'break');
-  assert.match(page.get('status').textContent, /Long break/);
+  const announcement = 'Focus complete. Time for a long break.';
+  assert.equal(page.get('status').textContent, announcement);
+  assert.equal(page.notifications.at(-1), announcement);
   assert.equal(page.get('countdown').textContent, '15:00');
   assert.equal(page.get('skip-break').hidden, false);
 
@@ -786,6 +788,11 @@ test('the fourth and eighth daily completions start long breaks that can expire 
   page.tick(fourthEnd + 15 * minute);
   assertTitle(page, '1:00 · Focus');
 
+  for (let session = 5; session <= 7; session++) {
+    page.tick(fourthEnd + (16 + 3 * (session - 5)) * minute);
+    assert.equal(page.get('phase').textContent, 'Break');
+    assert.equal(page.get('countdown').textContent, '02:00');
+  }
   const eighthEnd = fourthEnd + 25 * minute;
   page.tick(eighthEnd);
   assert.equal(page.get('daily-count').textContent, 'Today: 8 focus sessions, 8 min focused');
@@ -843,7 +850,25 @@ for (const restart of ['Reset today', 'local midnight']) {
   });
 }
 
-test('a late tick accounts for a long break that began before midnight', () => {
+test('a late tick spanning midnight uses a short break for an unrecorded completion', () => {
+  const midnight = new Date(2026, 10, 28).getTime();
+  const start = midnight - 2 * minute;
+  const storage = memoryStorage();
+  for (let i = 3; i >= 1; i--) recordFocusComplete(storage, start - i * minute, 1);
+  const page = openPage(start, () => storage);
+  page.submit('1', '2');
+  page.toggle();
+
+  page.tick(midnight);
+  assertTitle(page, '1:00 · Break');
+  assert.equal(openPage(start, () => storage).get('daily-count').textContent, 'Today: 3 focus sessions, 3 min focused');
+  assert.equal(page.get('daily-count').textContent, 'Today: 0 focus sessions, 0 min focused');
+  page.tick(midnight + 2 * minute);
+  assertTitle(page, '2:00 · Break');
+  assert.equal(page.get('daily-count').textContent, 'Today: 1 focus session, 1 min focused');
+});
+
+test('a long break already recorded before midnight keeps running into the next day', () => {
   const midnight = new Date(2026, 10, 28).getTime();
   const start = midnight - 2 * minute;
   const storage = memoryStorage();
@@ -851,6 +876,9 @@ test('a late tick accounts for a long break that began before midnight', () => {
   const page = openPage(start, () => storage);
   page.submit('1', '1');
   page.toggle();
+  page.tick(midnight - minute);
+  assertTitle(page, '15:00 · Long break');
+  page.runTimeouts(midnight);
 
   page.tick(midnight + minute);
   assertTitle(page, '13:00 · Long break');
@@ -858,6 +886,35 @@ test('a late tick accounts for a long break that began before midnight', () => {
   page.tick(midnight + 15 * minute);
   assertTitle(page, '1:00 · Break');
   assert.equal(page.get('daily-count').textContent, 'Today: 1 focus session, 1 min focused');
+});
+
+test('Reset today clears a completion that was due before the reset', () => {
+  const start = new Date(2026, 10, 27, 12).getTime();
+  const page = openPage(start, memoryStorage, () => true);
+  page.submit('1', '1');
+  page.toggle();
+  page.runTimeouts(start + minute + 1000);
+  page.get('reset-today').dispatchEvent(new Event('click'));
+  assertTitle(page, '0:59 · Break');
+  assert.equal(page.get('daily-count').textContent, 'Today: 0 focus sessions, 0 min focused');
+
+  page.tick(start + 7 * minute);
+  assertTitle(page, '1:00 · Break');
+  assert.equal(page.get('daily-count').textContent, 'Today: 3 focus sessions, 3 min focused');
+  page.tick(start + 9 * minute);
+  assertTitle(page, '15:00 · Long break');
+  assert.equal(page.get('daily-count').textContent, 'Today: 4 focus sessions, 4 min focused');
+});
+
+test('the completion notification includes the long break when the daily goal is reached', () => {
+  const start = new Date(2026, 10, 27, 12).getTime();
+  const page = openPage(start, memoryStorage);
+  page.submit('1', '1', '4');
+  page.toggle();
+  page.tick(start + 7 * minute);
+  assertTitle(page, '15:00 · Long break');
+  assert.equal(page.get('status').textContent, goalReached);
+  assert.equal(page.notifications.at(-1), 'Focus complete. Time for a long break. ' + goalReached + '.');
 });
 
 test('a late tick uses the original focus duration and attributes each completion to its local day', () => {

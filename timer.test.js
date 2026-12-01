@@ -146,6 +146,55 @@ test('a very late tick crosses several phases', () => {
   assert.strictEqual(s.remainingFraction, 0.8);
 });
 
+test('a late tick uses the break selected after each focus completion', () => {
+  const t = createTimer({ focusMs: 1000, breakMs: 500, longBreakMs: 2500 });
+  const completed = [];
+  t.start(0);
+  assert.strictEqual(t.tick(4200, (endedAt, duration) => {
+    completed.push([endedAt, duration]);
+    return completed.length === 2;
+  }), 3);
+  assert.deepStrictEqual(completed, [[1000, 1000], [2500, 1000]]);
+  assert.strictEqual(t.getState().phase, 'break');
+  assert.strictEqual(t.getState().isLongBreak, true);
+  assert.strictEqual(t.getState().remainingMs, 800);
+
+  assert.strictEqual(t.tick(5000), 1);
+  assert.strictEqual(t.getState().phase, 'focus');
+  assert.strictEqual(t.getState().isLongBreak, false);
+  assert.strictEqual(t.tick(6000, () => 1), 1);
+  assert.strictEqual(t.getState().phase, 'break');
+  assert.strictEqual(t.getState().isLongBreak, false);
+  assert.strictEqual(t.getState().remainingMs, 500);
+
+  assert.strictEqual(t.tick(11200, endedAt => endedAt === 7500), 4);
+  assert.strictEqual(t.getState().phase, 'break');
+  assert.strictEqual(t.getState().isLongBreak, false);
+  assert.strictEqual(t.getState().remainingMs, 300);
+});
+
+test('a requested long break defaults to 15 minutes and clears on skip or reset', () => {
+  const t = createTimer();
+  t.start(0);
+  assert.strictEqual(t.tick(FOCUS_MS, () => true), 1);
+  assert.strictEqual(t.getState().isLongBreak, true);
+  assert.strictEqual(t.getState().remainingMs, 15 * 60000);
+  assert.strictEqual(formatTitle(t.getState()), '15:00 · Long break');
+
+  t.skipBreak(FOCUS_MS);
+  assert.strictEqual(t.getState().isLongBreak, false);
+  assert.strictEqual(t.getState().phase, 'focus');
+  assert.strictEqual(t.getState().running, true);
+  assert.strictEqual(t.tick(2 * FOCUS_MS, () => true), 1);
+  assert.strictEqual(t.getState().isLongBreak, true);
+
+  t.reset();
+  assert.strictEqual(t.getState().isLongBreak, false);
+  assert.strictEqual(t.getState().phase, 'focus');
+  assert.strictEqual(t.getState().running, false);
+  assert.strictEqual(formatTitle(t.getState()), 'Focus Timer');
+});
+
 test('formatTime formats mm:ss', () => {
   assert.strictEqual(formatTime(FOCUS_MS), '25:00');
   assert.strictEqual(formatTime(BREAK_MS), '05:00');
@@ -217,6 +266,39 @@ test('changing durations preserves running focus and paused break time', () => {
   assert.strictEqual(t.getState().remainingFraction, 1);
   t.reset();
   assert.strictEqual(t.getState().remainingMs, 180000);
+});
+
+test('changing durations keeps the current long break time and progress', () => {
+  const t = createTimer({ focusMs: 1000, breakMs: 500, longBreakMs: 2000 });
+  t.start(0);
+  t.tick(1500, () => true);
+  const before = t.getState();
+  assert.strictEqual(before.isLongBreak, true);
+  assert.strictEqual(before.remainingMs, 1500);
+  assert.strictEqual(before.remainingFraction, 0.75);
+  t.setDurations({ focusMs: 2000, breakMs: 1000, longBreakMs: 4000 });
+  assert.deepStrictEqual(t.getState(), before);
+
+  assert.strictEqual(t.tick(3000), 1);
+  assert.strictEqual(t.getState().remainingMs, 2000);
+  assert.strictEqual(t.tick(5000, () => true), 1);
+  assert.strictEqual(t.getState().remainingMs, 4000);
+});
+
+test('nonpositive and non-finite long break durations are rejected', () => {
+  for (const invalid of [0, -1, NaN, Infinity]) {
+    const defaultTimer = createTimer({ longBreakMs: invalid });
+    defaultTimer.start(0);
+    defaultTimer.tick(FOCUS_MS, () => true);
+    assert.strictEqual(defaultTimer.getState().remainingMs, 15 * 60000);
+
+    const t = createTimer({ focusMs: 1000, breakMs: 500, longBreakMs: 2000 });
+    t.setDurations({ focusMs: 1500, breakMs: 1000, longBreakMs: invalid });
+    assert.strictEqual(t.getState().remainingMs, 1000);
+    t.start(0);
+    assert.strictEqual(t.tick(1000, () => true), 1);
+    assert.strictEqual(t.getState().remainingMs, 2000);
+  }
 });
 
 test('starting then immediately pausing still preserves the current duration', () => {

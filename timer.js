@@ -40,7 +40,8 @@
     var durations = {
       focus: options.focusMs || FOCUS_MS,
       break: options.breakMs || BREAK_MS,
-      longBreak: options.longBreakMs || LONG_BREAK_MS
+      longBreak: Number.isFinite(options.longBreakMs) && options.longBreakMs > 0
+        ? options.longBreakMs : LONG_BREAK_MS
     };
     var phase = 'focus';
     var isLongBreak = false;
