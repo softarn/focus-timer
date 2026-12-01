@@ -707,6 +707,27 @@ test('only valid settings change the timer and survive reload', () => {
   assert.equal(reloaded.get('countdown').textContent, '90:00');
 });
 
+test('the labeled auto-start checkbox defaults to unchecked and saved changes survive reload', () => {
+  const storage = memoryStorage();
+  const now = new Date(2026, 10, 27, 12).getTime();
+  const open = () => openPage(now, () => storage);
+  assert.match(html, /<label for="auto-start">Auto-start next phase<\/label>\s*<input id="auto-start" type="checkbox">\s*<\/div>\s*<div class="settings-errors"/);
+
+  const page = open();
+  assert.equal(page.get('auto-start').checked, false);
+  page.get('auto-start').checked = true;
+  page.submit('0', '5');
+  assert.equal(page.activeElement(), page.get('focus-minutes'));
+  assert.equal(storage.getItem('focus-timer.auto-start'), null);
+
+  page.submit('25', '5');
+  const reloaded = open();
+  assert.equal(reloaded.get('auto-start').checked, true);
+  reloaded.get('auto-start').checked = false;
+  reloaded.submit('25', '5');
+  assert.equal(open().get('auto-start').checked, false);
+});
+
 test('long break minutes default to 15 and valid edits survive reload', () => {
   const storage = memoryStorage();
   const now = new Date(2026, 10, 27, 12).getTime();

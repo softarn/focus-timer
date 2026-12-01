@@ -10,6 +10,7 @@
 
   var SETTINGS_KEY = 'focus-timer.settings';
   var CHIME_MUTED_KEY = 'focus-timer.chime-muted';
+  var AUTO_START_KEY = 'focus-timer.auto-start';
   var COUNT_KEY = 'focus-timer.daily-count';
   var SESSIONS_KEY = 'focus-timer.daily-sessions';
   var MAX_DAILY_SESSIONS = 100;
@@ -65,6 +66,20 @@
   function saveChimeMuted(storage, muted) {
     try {
       storage.setItem(CHIME_MUTED_KEY, String(muted));
+    } catch (e) { /* storage is optional */ }
+  }
+
+  function loadAutoStart(storage) {
+    try {
+      return storage.getItem(AUTO_START_KEY) === 'true';
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function saveAutoStart(storage, value) {
+    try {
+      storage.setItem(AUTO_START_KEY, String(value));
     } catch (e) { /* storage is optional */ }
   }
 
@@ -222,6 +237,8 @@
     saveSettings: saveSettings,
     loadChimeMuted: loadChimeMuted,
     saveChimeMuted: saveChimeMuted,
+    loadAutoStart: loadAutoStart,
+    saveAutoStart: saveAutoStart,
     loadDailyGoal: loadDailyGoal,
     saveDailyGoal: saveDailyGoal,
     getTodayCount: getTodayCount,
