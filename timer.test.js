@@ -54,8 +54,8 @@ test('reset returns to idle focus', () => {
   assert.strictEqual(s.remainingFraction, 1);
 });
 
-test('focus switches to break at zero, carrying overshoot, and back', () => {
-  const t = createTimer();
+test('with auto-start on, focus switches to break at zero, carrying overshoot, and back', () => {
+  const t = createTimer({ autoStart: true });
   t.start(0);
   assert.strictEqual(t.tick(FOCUS_MS - 1), 0);
   assert.strictEqual(t.getState().phase, 'focus');
@@ -69,8 +69,72 @@ test('focus switches to break at zero, carrying overshoot, and back', () => {
   assert.strictEqual(t.tick(FOCUS_MS + BREAK_MS), 1);
   s = t.getState();
   assert.strictEqual(s.phase, 'focus');
+  assert.strictEqual(s.running, true);
   assert.strictEqual(s.remainingMs, FOCUS_MS);
   assert.strictEqual(s.remainingFraction, 1);
+});
+
+test('with auto-start off, both phase changes stop at the full next duration', () => {
+  const t = createTimer({ focusMs: 1000, breakMs: 500, autoStart: false });
+  t.start(100);
+  assert.strictEqual(t.tick(1300), 1);
+  let state = t.getState();
+  assert.strictEqual(state.phase, 'break');
+  assert.strictEqual(state.running, false);
+  assert.strictEqual(state.hasStarted, true);
+  assert.strictEqual(state.remainingMs, 500);
+  assert.strictEqual(state.remainingFraction, 1);
+  assert.strictEqual(t.tick(5000), 0);
+  assert.deepStrictEqual(t.getState(), state);
+
+  t.start(5000);
+  assert.strictEqual(t.tick(5499), 0);
+  assert.strictEqual(t.getState().remainingMs, 1);
+  assert.strictEqual(t.tick(5600), 1);
+  state = t.getState();
+  assert.strictEqual(state.phase, 'focus');
+  assert.strictEqual(state.running, false);
+  assert.strictEqual(state.hasStarted, true);
+  assert.strictEqual(state.remainingMs, 1000);
+  assert.strictEqual(state.remainingFraction, 1);
+});
+
+test('a late tick with auto-start off reports one completion and stops at a full long break', () => {
+  const t = createTimer({ focusMs: 1000, breakMs: 500, longBreakMs: 2500, autoStart: false });
+  const completed = [];
+  t.start(100);
+  t.tick(600);
+  t.setDurations({ focusMs: 2000, breakMs: 750, longBreakMs: 3000 });
+  assert.strictEqual(t.tick(20000, (endedAt, duration) => {
+    completed.push([endedAt, duration]);
+    return true;
+  }), 1);
+  assert.deepStrictEqual(completed, [[1100, 1000]]);
+  const state = t.getState();
+  assert.strictEqual(state.phase, 'break');
+  assert.strictEqual(state.isLongBreak, true);
+  assert.strictEqual(state.running, false);
+  assert.strictEqual(state.remainingMs, 3000);
+});
+
+test('changing auto-start mid-phase applies at the next phase end', () => {
+  const t = createTimer({ focusMs: 1000, breakMs: 500, autoStart: false });
+  t.start(0);
+  t.tick(400);
+  const focus = t.getState();
+  t.setAutoStart(true);
+  assert.deepStrictEqual(t.getState(), focus);
+  assert.strictEqual(t.tick(1100), 1);
+  const rest = t.getState();
+  assert.strictEqual(rest.running, true);
+  assert.strictEqual(rest.remainingMs, 400);
+
+  t.setAutoStart(false);
+  assert.deepStrictEqual(t.getState(), rest);
+  assert.strictEqual(t.tick(1600), 1);
+  assert.strictEqual(t.getState().phase, 'focus');
+  assert.strictEqual(t.getState().running, false);
+  assert.strictEqual(t.getState().remainingMs, 1000);
 });
 
 test('skipping a running break starts a full focus countdown from the skip time', () => {

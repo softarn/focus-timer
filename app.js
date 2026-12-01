@@ -51,7 +51,8 @@
   var savedSettings = PomodoroSettings.loadSettings(storage);
   var chimeMuted = PomodoroSettings.loadChimeMuted(storage);
   var dailyGoal = PomodoroSettings.loadDailyGoal(storage);
-  var timer = PomodoroTimer.createTimer(toDurations(savedSettings));
+  var autoStart = PomodoroSettings.loadAutoStart(storage);
+  var timer = PomodoroTimer.createTimer(Object.assign(toDurations(savedSettings), { autoStart: autoStart }));
   var els = {
     phase: document.getElementById('phase'),
     countdown: document.getElementById('countdown'),
@@ -71,6 +72,7 @@
     breakMinutes: document.getElementById('break-minutes'),
     longBreakMinutes: document.getElementById('long-break-minutes'),
     dailyGoal: document.getElementById('daily-goal'),
+    autoStart: document.getElementById('auto-start'),
     focusError: document.getElementById('focus-error'),
     breakError: document.getElementById('break-error'),
     longBreakError: document.getElementById('long-break-error'),
@@ -166,6 +168,7 @@
   els.breakMinutes.value = savedSettings.breakMinutes;
   els.longBreakMinutes.value = savedSettings.longBreakMinutes;
   els.dailyGoal.value = dailyGoal === null ? '' : dailyGoal;
+  els.autoStart.checked = autoStart;
   els.settingsForm.addEventListener('submit', function (event) {
     event.preventDefault();
     var focusValid = validateNumber(els.focusMinutes, els.focusError, 'Focus minutes');
@@ -186,8 +189,10 @@
     var goal = els.dailyGoal.value === '' ? null : els.dailyGoal.valueAsNumber;
     PomodoroSettings.saveSettings(storage, settings);
     PomodoroSettings.saveDailyGoal(storage, goal);
+    PomodoroSettings.saveAutoStart(storage, els.autoStart.checked);
     dailyGoal = goal;
     timer.setDurations(toDurations(settings));
+    timer.setAutoStart(els.autoStart.checked);
     render();
     refreshToday();
     setStatus('Settings saved.', true, 3000);
@@ -249,42 +254,40 @@
     } catch (e) { /* ignore */ }
   }
 
-  function onPhaseEnd(state, goalReached) {
+  function onPhaseEnd(phase, isLongBreak, goalReached) {
     var text = 'Break over. Time to focus.';
-    if (state.phase === 'break') {
-      text = state.isLongBreak ? 'Focus complete. Time for a long break.' : 'Focus complete. Time for a break.';
+    if (phase === 'break') {
+      text = isLongBreak ? 'Focus complete. Time for a long break.' : 'Focus complete. Time for a break.';
     }
     if (goalReached) setStatus(GOAL_REACHED, true);
     else setPhaseStatus(text);
     chime();
-    var goalNotification = (state.isLongBreak ? text : 'Focus complete.') + ' ' + GOAL_REACHED + '.';
+    var goalNotification = (isLongBreak ? text : 'Focus complete.') + ' ' + GOAL_REACHED + '.';
     notify(goalReached ? goalNotification : text);
   }
 
   function advance(now) {
     var midnight;
-    var previousCount;
     var count;
+    var goalReached = false;
     var switches = timer.tick(now, function (endedAt, durationMs) {
       if (midnight === undefined) midnight = new Date(now).setHours(0, 0, 0, 0);
       if (endedAt < midnight) return false;
-      if (previousCount === undefined) previousCount = PomodoroSettings.getTodayCount(storage, now);
+      if (count === undefined) count = PomodoroSettings.getTodayCount(storage, now);
+      var previousCount = count;
       count = PomodoroSettings.recordFocusComplete(storage, endedAt, durationMs / 60000);
-      return count > 0 && count % 4 === 0;
-    });
-    if (switches === 0) return 0;
-
-    var state = timer.getState();
-    var goalReached = false;
-    if (midnight !== undefined) {
-      renderToday(now);
       if (dailyGoal !== null && previousCount < dailyGoal && count >= dailyGoal &&
           !PomodoroSettings.hasShownGoalToday(storage, now)) {
         PomodoroSettings.recordGoalShown(storage, now);
         goalReached = true;
       }
-    }
-    onPhaseEnd(state, goalReached);
+      return count > 0 && count % 4 === 0;
+    }, function (phase, isLongBreak) {
+      onPhaseEnd(phase, isLongBreak, goalReached);
+      goalReached = false;
+    });
+    if (switches !== 0 && !timer.getState().running) stopLoop();
+    if (midnight !== undefined) renderToday(now);
     return switches;
   }
 

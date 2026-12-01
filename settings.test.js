@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const { createTimer, countFocusCompletions } = require('./timer.js');
 const {
-  normalizeMinutes, loadSettings, saveSettings, loadDailyGoal, saveDailyGoal,
+  normalizeMinutes, loadSettings, saveSettings, loadAutoStart, saveAutoStart, loadDailyGoal, saveDailyGoal,
   getTodayCount, getTodayTotals, getTodaySessions, recordFocusComplete, hasShownGoalToday, recordGoalShown,
   clearToday
 } = require('./settings.js');
@@ -62,6 +62,36 @@ test('old settings and invalid stored long breaks load with the default long bre
       focusMinutes: 12, breakMinutes: 3, longBreakMinutes
     }));
     assert.deepStrictEqual(loadSettings(storage), { focusMinutes: 12, breakMinutes: 3, longBreakMinutes: 15 });
+  }
+});
+
+test('auto-start defaults to false and remembers true and false', () => {
+  const storage = memoryStorage();
+  assert.strictEqual(loadAutoStart(storage), false);
+
+  for (const value of [true, false]) {
+    saveAutoStart(storage, value);
+    assert.strictEqual(storage.getItem('focus-timer.auto-start'), String(value));
+    assert.strictEqual(loadAutoStart(storage), value);
+  }
+});
+
+test('only the string true enables auto-start', () => {
+  const storage = memoryStorage();
+  for (const saved of ['{', 'TRUE', ' true ', '1', 'null', '', true]) {
+    storage.setItem('focus-timer.auto-start', saved);
+    assert.strictEqual(loadAutoStart(storage), false);
+  }
+});
+
+test('auto-start tolerates unavailable storage and storage errors', () => {
+  const storage = {
+    getItem() { throw new Error('read blocked'); },
+    setItem() { throw new Error('write blocked'); }
+  };
+  for (const unavailable of [undefined, storage]) {
+    assert.strictEqual(loadAutoStart(unavailable), false);
+    assert.doesNotThrow(() => saveAutoStart(unavailable, true));
   }
 });
 

@@ -184,7 +184,7 @@ body {
   align-items: center;
   min-height: 48px;
 }
-.settings input {
+.settings input[type="number"] {
   width: 100%;
   min-height: 48px;
   padding: 0 8px;
@@ -194,6 +194,12 @@ body {
   border-radius: 8px;
   font: inherit;
   font-size: max(16px, 1rem);
+}
+.settings input[type="checkbox"] {
+  justify-self: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0;
 }
 .settings input[aria-invalid="true"] { border-color: var(--text); }
 .settings-errors p:empty { margin: 0; }
