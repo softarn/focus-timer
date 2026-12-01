@@ -1332,14 +1332,37 @@ test('M mutes both completion chimes while notifications continue, then restores
   assert.equal(page.notesPlayed, 6);
 });
 
+test('M shows the new sound state and hides it three seconds after the latest press', () => {
+  const start = new Date(2026, 10, 27, 12).getTime();
+  const page = openPage(start, memoryStorage);
+  const status = page.get('status');
+
+  assert.equal(page.keydown('m'), true);
+  assert.equal(status.textContent, 'Sound muted');
+  assert.equal(status.classList.contains('visually-hidden'), false);
+
+  page.runTimeouts(start + 1000);
+  assert.equal(page.keydown('M'), true);
+  page.runTimeouts(start + 3999);
+  assert.equal(status.textContent, 'Sound on');
+  assert.equal(status.classList.contains('visually-hidden'), false);
+
+  page.runTimeouts(start + 4000);
+  assert.equal(status.textContent, '');
+  assert.equal(status.classList.contains('visually-hidden'), true);
+});
+
 test('M ignores settings input and the chime preference survives reloads', () => {
   const start = new Date(2026, 10, 27, 12).getTime();
   const storage = memoryStorage();
   const page = openPage(start, () => storage);
   assert.equal(page.keydown('m'), true);
+  page.runTimeouts(start + 3000);
   page.keydown(',');
   assert.equal(page.activeElement(), page.get('focus-minutes'));
   assert.equal(page.keydown('m'), false);
+  assert.equal(page.get('status').textContent, '');
+  assert.equal(page.get('status').classList.contains('visually-hidden'), true);
   page.submit('1', '1');
 
   const reloaded = openPage(start, () => storage);

@@ -368,6 +368,7 @@
     else if (action === 'toggle-chime') {
       chimeMuted = !chimeMuted;
       PomodoroSettings.saveChimeMuted(storage, chimeMuted);
+      setStatus(chimeMuted ? 'Sound muted' : 'Sound on', true, 3000);
     } else if (action === 'settings') {
       els.settings.open = true;
       els.focusMinutes.focus();
