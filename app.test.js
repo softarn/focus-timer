@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const { formatSessionEndTime } = require('./app.js');
-const { loadSettings, loadDailyGoal, recordFocusComplete } = require('./settings.js');
+const { loadSettings, loadDailyGoal, recordFocusComplete, saveAutoStart } = require('./settings.js');
 
 const scripts = ['timer.js', 'settings.js', 'shortcuts.js', 'app.js'].map(file => fs.readFileSync(__dirname + '/' + file, 'utf8'));
 const html = fs.readFileSync(__dirname + '/index.html', 'utf8');
@@ -19,6 +19,12 @@ function memoryStorage() {
     getItem: key => values.get(key) ?? null,
     setItem: (key, value) => values.set(key, value)
   };
+}
+
+function autoStartStorage() {
+  const storage = memoryStorage();
+  saveAutoStart(storage, true);
+  return storage;
 }
 
 function openPage(startTime, getStorage, confirm) {
@@ -129,6 +135,7 @@ function openPage(startTime, getStorage, confirm) {
     get title() { return document.title; },
     get titleWrites() { return writtenTitles.length; },
     get notesPlayed() { return notesPlayed; },
+    get hasTickLoop() { return interval !== undefined; },
     notifications,
     statusWrites,
     writtenTitles,
@@ -215,7 +222,7 @@ test('the countdown ring shrinks with the remaining time and holds while paused'
 
 test('the countdown ring refills at phase changes and uses the active phase duration', () => {
   const start = new Date(2026, 10, 27, 12).getTime();
-  const page = openPage(start, memoryStorage);
+  const page = openPage(start, autoStartStorage);
   const ring = page.get('ring-progress');
   const offset = () => ring.getAttribute('stroke-dashoffset');
   page.submit('1', '2');
@@ -251,7 +258,7 @@ test('the tab title is Focus Timer before scripts run, on load and after saving 
 
 test('the tab title shows the final focus second and switches to Break at the deadline', () => {
   const start = new Date(2026, 10, 27, 12).getTime();
-  const page = openPage(start, memoryStorage);
+  const page = openPage(start, autoStartStorage);
   page.toggle();
   assertTitle(page, '25:00 · Focus');
   const writesAfterStart = page.titleWrites;
@@ -285,7 +292,7 @@ test('the tab title stays on Focus when paused before the first tick', () => {
 
 test('resetting during a running break restores the default tab title', () => {
   const start = new Date(2026, 10, 27, 12).getTime();
-  const page = openPage(start, memoryStorage, () => true);
+  const page = openPage(start, autoStartStorage, () => true);
   page.toggle();
   page.tick(start + 25 * minute + 1000);
   assert.equal(page.get('toggle').textContent, 'Pause');
@@ -297,7 +304,7 @@ test('resetting during a running break restores the default tab title', () => {
 
 test('Skip break is hidden before scripts run and only appears during a break', () => {
   const start = new Date(2026, 10, 27, 12).getTime();
-  const page = openPage(start, memoryStorage);
+  const page = openPage(start, autoStartStorage);
   const skipBreak = page.get('skip-break');
   assert.match(skipBreakMarkup, /\shidden>/);
   assert.equal(skipBreak.hidden, true);
@@ -317,7 +324,7 @@ test('Skip break is hidden before scripts run and only appears during a break', 
 for (const paused of [false, true]) {
   test(`skipping a ${paused ? 'paused' : 'running'} break starts a full focus session without alerts`, () => {
     const start = new Date(2026, 10, 27, 12).getTime();
-    const page = openPage(start, memoryStorage);
+    const page = openPage(start, autoStartStorage);
     const skipBreak = page.get('skip-break');
     const breakStart = start + 7 * minute;
     page.submit('7', '3');
@@ -348,7 +355,7 @@ for (const paused of [false, true]) {
 
 test('clicking Skip break after the break expires handles the normal transition', () => {
   const start = new Date(2026, 10, 27, 12).getTime();
-  const page = openPage(start, memoryStorage);
+  const page = openPage(start, autoStartStorage);
   page.submit('1', '1');
   page.toggle();
   page.tick(start + minute);
@@ -367,7 +374,7 @@ test('clicking Skip break after the break expires handles the normal transition'
 
 test('a late Skip break press keeps the running focus session and later presses change nothing', () => {
   const start = new Date(2026, 10, 27, 12).getTime();
-  const page = openPage(start, memoryStorage);
+  const page = openPage(start, autoStartStorage);
   page.submit('1', '1');
   page.toggle();
   page.tick(start + minute);
@@ -397,7 +404,7 @@ test('a late Skip break press keeps the running focus session and later presses 
 
 test('a press long after the break counts the unattended focus session once', () => {
   const start = new Date(2026, 10, 27, 12).getTime();
-  const page = openPage(start, memoryStorage);
+  const page = openPage(start, autoStartStorage);
   page.submit('1', '1');
   page.toggle();
   page.tick(start + minute);
@@ -423,7 +430,7 @@ test('Skip break at the exact break deadline is the normal transition, one ms ea
     [breakEnd, 'Break over. Time to focus.', 2],
     [breakEnd - 1, 'Break skipped. Time to focus.', 1]
   ]) {
-    const page = openPage(start, memoryStorage);
+    const page = openPage(start, autoStartStorage);
     page.submit('1', '1');
     page.toggle();
     page.tick(start + minute);
@@ -447,7 +454,7 @@ test('Skip break at the exact break deadline is the normal transition, one ms ea
 
 test('skipping a break that stayed paused past its deadline starts a full focus session', () => {
   const start = new Date(2026, 10, 27, 12).getTime();
-  const page = openPage(start, memoryStorage);
+  const page = openPage(start, autoStartStorage);
   page.submit('1', '1');
   page.toggle();
   page.tick(start + minute);
@@ -472,7 +479,7 @@ test('skipping a break that stayed paused past its deadline starts a full focus 
 for (const paused of [false, true]) {
   test(`Reset after skipping a ${paused ? 'paused' : 'running'} break hides the button and restores the title`, () => {
     const start = new Date(2026, 10, 27, 12).getTime();
-    const page = openPage(start, memoryStorage, () => true);
+    const page = openPage(start, autoStartStorage, () => true);
     const skipBreak = page.get('skip-break');
     page.submit('1', '1');
     page.toggle();
@@ -505,7 +512,7 @@ for (const paused of [false, true]) {
 for (const paused of [false, true]) {
   test(`durations saved during a ${paused ? 'paused' : 'running'} break apply to the skipped-into focus session`, () => {
     const start = new Date(2026, 10, 27, 12).getTime();
-    const page = openPage(start, memoryStorage);
+    const page = openPage(start, autoStartStorage);
     page.submit('1', '1');
     page.toggle();
     page.tick(start + minute);
@@ -580,7 +587,7 @@ test('a late tick spanning midnight after a skip counts only the sessions that e
     [midnight - 70000, midnight + 165000, '0:05 · Break', 1],
     [midnight - 10000, midnight + 175000, '0:55 · Break', 2]
   ]) {
-    const storage = memoryStorage();
+    const storage = autoStartStorage();
     // The first focus session ends 10 seconds before the skip.
     const breakStart = skipTime - 10000;
     const page = openPage(breakStart - minute, () => storage);
@@ -601,7 +608,7 @@ test('a late tick spanning midnight after a skip counts only the sessions that e
 
 test('the tab title survives saving durations while paused and returns to default on reset', () => {
   const start = new Date(2026, 10, 27, 12).getTime();
-  const page = openPage(start, memoryStorage);
+  const page = openPage(start, autoStartStorage);
   page.toggle();
   page.tick(start + 25 * minute + 1000);
   assertTitle(page, '4:59 · Break');
@@ -643,7 +650,7 @@ test('valid and invalid duration edits preserve the title of a paused focus sess
 
 test('a late refresh shows the phase and remaining time after several phase changes', () => {
   const start = new Date(2026, 10, 27, 12).getTime();
-  const page = openPage(start, memoryStorage);
+  const page = openPage(start, autoStartStorage);
   page.submit('2', '1');
   page.toggle();
   assertTitle(page, '2:00 · Focus');
@@ -658,7 +665,7 @@ test('a late refresh shows the phase and remaining time after several phase chan
 
 test('the tab title matches the countdown on the next refresh after the page becomes visible', () => {
   const start = new Date(2026, 10, 27, 12).getTime();
-  const page = openPage(start, memoryStorage);
+  const page = openPage(start, autoStartStorage);
   page.submit('1', '1');
   page.toggle();
   assertTitle(page, '1:00 · Focus');
@@ -728,6 +735,82 @@ test('the labeled auto-start checkbox defaults to unchecked and saved changes su
   assert.equal(open().get('auto-start').checked, false);
 });
 
+test('manual phase changes stop the loop, alert at each deadline, and select the fourth long break', () => {
+  const start = new Date(2026, 10, 27, 12).getTime();
+  const page = openPage(start, memoryStorage);
+  const focusComplete = 'Focus complete. Time for a break.';
+  const breakComplete = 'Break over. Time to focus.';
+  const longBreak = 'Focus complete. Time for a long break.';
+  page.submit('1', '2');
+
+  function assertWaiting(title) {
+    assertTitle(page, title);
+    assert.equal(page.get('toggle').textContent, 'Start');
+    assert.equal(page.hasTickLoop, false);
+  }
+
+  for (let session = 0; session < 4; session++) {
+    const focusStart = start + 5 * session * minute;
+    page.toggle(focusStart);
+    page.tick(focusStart + minute + 1000);
+    assertWaiting(session < 3 ? '2:00 · Break' : '15:00 · Long break');
+    assert.equal(page.get('status').textContent, session < 3 ? focusComplete : longBreak);
+    if (session < 3) {
+      const breakStart = focusStart + 2 * minute;
+      page.toggle(breakStart);
+      page.tick(breakStart + 1000);
+      assertTitle(page, '1:59 · Break');
+      page.tick(breakStart + 2 * minute + 1000);
+      assertWaiting('1:00 · Focus');
+      assert.equal(page.get('status').textContent, breakComplete);
+    }
+  }
+
+  assert.equal(page.get('daily-count').textContent, 'Today: 4 focus sessions, 4 min focused');
+  assert.deepEqual(page.notifications, [focusComplete, breakComplete, focusComplete, breakComplete,
+    focusComplete, breakComplete, longBreak]);
+  assert.equal(page.notesPlayed, 2 * page.notifications.length);
+
+  page.skipBreak(start + 17 * minute);
+  assertTitle(page, '1:00 · Focus');
+  assert.equal(page.get('toggle').textContent, 'Pause');
+  assert.equal(page.hasTickLoop, true);
+  page.tick(start + 17 * minute + 1000);
+  assertTitle(page, '0:59 · Focus');
+});
+
+test('saving auto-start mid-phase takes effect at the deadline and reload uses the saved choice', () => {
+  const start = new Date(2026, 10, 27, 12).getTime();
+  const storage = memoryStorage();
+  const page = openPage(start, () => storage);
+  page.submit('1', '1');
+  page.toggle();
+  page.tick(start + 30000);
+  page.get('auto-start').checked = true;
+  page.submit('1', '1');
+  assertTitle(page, '0:30 · Focus');
+  page.tick(start + minute + 1000);
+  assertTitle(page, '0:59 · Break');
+  assert.equal(page.get('toggle').textContent, 'Pause');
+
+  const reloadTime = start + 5 * minute;
+  const reloaded = openPage(reloadTime, () => storage);
+  reloaded.toggle();
+  reloaded.tick(reloadTime + 2 * minute + 1000);
+  assertTitle(reloaded, '0:59 · Focus');
+  assert.equal(reloaded.get('toggle').textContent, 'Pause');
+  assert.deepEqual(reloaded.notifications, ['Focus complete. Time for a break.', 'Break over. Time to focus.']);
+  assert.equal(reloaded.notesPlayed, 4);
+
+  page.get('auto-start').checked = false;
+  page.submit('1', '1');
+  assertTitle(page, '0:59 · Break');
+  page.tick(start + 2 * minute + 1000);
+  assertTitle(page, '1:00 · Focus');
+  assert.equal(page.get('toggle').textContent, 'Start');
+  assert.equal(page.hasTickLoop, false);
+});
+
 test('long break minutes default to 15 and valid edits survive reload', () => {
   const storage = memoryStorage();
   const now = new Date(2026, 10, 27, 12).getTime();
@@ -773,7 +856,7 @@ test('invalid long break minutes leave saved settings untouched and respect fiel
 
 test('three default focus sessions total 75 minutes across reloads', () => {
   const start = new Date(2026, 10, 27, 12).getTime();
-  const storage = memoryStorage();
+  const storage = autoStartStorage();
   const page = openPage(start, () => storage);
   page.toggle();
   page.tick(start + 85 * minute);
@@ -784,7 +867,7 @@ test('three default focus sessions total 75 minutes across reloads', () => {
 
 test('the fourth and eighth daily completions start long breaks that can expire or be skipped', () => {
   const start = new Date(2026, 10, 27, 12).getTime();
-  const page = openPage(start, memoryStorage);
+  const page = openPage(start, autoStartStorage);
   page.submit('1', '2');
   page.toggle();
 
@@ -828,7 +911,7 @@ test('the fourth and eighth daily completions start long breaks that can expire 
 
 test('saving a new long break duration preserves the active break and uses the new value next time', () => {
   const start = new Date(2026, 10, 27, 12).getTime();
-  const storage = memoryStorage();
+  const storage = autoStartStorage();
   const before = openPage(start, () => storage);
   before.submit('1', '1', '', '6');
   before.toggle();
@@ -852,7 +935,7 @@ for (const restart of ['Reset today', 'local midnight']) {
   test(`${restart} restarts the daily long break cycle`, () => {
     const midnight = new Date(2026, 10, 28).getTime();
     const start = midnight - (restart === 'Reset today' ? 10 : 1) * minute;
-    const storage = memoryStorage();
+    const storage = autoStartStorage();
     for (let i = 3; i >= 1; i--) recordFocusComplete(storage, start - i * minute, 1);
     const page = openPage(start, () => storage, () => true);
     page.submit('1', '1');
@@ -874,7 +957,7 @@ for (const restart of ['Reset today', 'local midnight']) {
 test('a late tick spanning midnight uses a short break for an unrecorded completion', () => {
   const midnight = new Date(2026, 10, 28).getTime();
   const start = midnight - 2 * minute;
-  const storage = memoryStorage();
+  const storage = autoStartStorage();
   for (let i = 3; i >= 1; i--) recordFocusComplete(storage, start - i * minute, 1);
   const page = openPage(start, () => storage);
   page.submit('1', '2');
@@ -892,7 +975,7 @@ test('a late tick spanning midnight uses a short break for an unrecorded complet
 test('a long break already recorded before midnight keeps running into the next day', () => {
   const midnight = new Date(2026, 10, 28).getTime();
   const start = midnight - 2 * minute;
-  const storage = memoryStorage();
+  const storage = autoStartStorage();
   for (let i = 3; i >= 1; i--) recordFocusComplete(storage, start - i * minute, 1);
   const page = openPage(start, () => storage);
   page.submit('1', '1');
@@ -911,7 +994,7 @@ test('a long break already recorded before midnight keeps running into the next 
 
 test('Reset today clears a completion that was due before the reset', () => {
   const start = new Date(2026, 10, 27, 12).getTime();
-  const page = openPage(start, memoryStorage, () => true);
+  const page = openPage(start, autoStartStorage, () => true);
   page.submit('1', '1');
   page.toggle();
   page.runTimeouts(start + minute + 1000);
@@ -929,7 +1012,7 @@ test('Reset today clears a completion that was due before the reset', () => {
 
 test('the completion notification includes the long break when the daily goal is reached', () => {
   const start = new Date(2026, 10, 27, 12).getTime();
-  const page = openPage(start, memoryStorage);
+  const page = openPage(start, autoStartStorage);
   page.submit('1', '1', '4');
   page.toggle();
   page.tick(start + 7 * minute);
@@ -945,7 +1028,7 @@ test('a late tick uses the original focus duration and attributes each completio
     [midnight, 'Today: 3 focus sessions, 31 min focused']
   ]) {
     const start = firstEnd - 25 * minute;
-    const page = openPage(start, memoryStorage);
+    const page = openPage(start, autoStartStorage);
     page.toggle();
     page.tick(start + minute);
     page.submit('3', '2');
@@ -956,7 +1039,7 @@ test('a late tick uses the original focus duration and attributes each completio
 
 test('the daily goal updates the count line on save and is prefilled on reload', () => {
   const start = new Date(2026, 10, 27, 12).getTime();
-  const storage = memoryStorage();
+  const storage = autoStartStorage();
   const page = openPage(start, () => storage);
   assert.equal(page.get('daily-goal').value, '');
   assert.equal(page.get('daily-count').textContent, 'Today: 0 focus sessions, 0 min focused');
@@ -1076,7 +1159,7 @@ test('Reset today preserves a running focus countdown and the next completion co
 
 test('Reset today preserves a paused break and the first focus completion after resuming counts as one', () => {
   const start = new Date(2026, 10, 27, 12).getTime();
-  const page = openPage(start, memoryStorage, () => true);
+  const page = openPage(start, autoStartStorage, () => true);
   page.submit('1', '1');
   page.toggle();
   page.toggle(start + minute + 20000);
@@ -1103,7 +1186,7 @@ test('Reset today preserves a paused break and the first focus completion after 
 test('the goal progress bar appears on save, restores progress on reload and hides when cleared', () => {
   assert.match(html, /<p id="daily-count"[^>]*>[^<]*<\/p>\s*<progress id="goal-progress" aria-hidden="true" hidden><\/progress>/);
   const start = new Date(2026, 10, 27, 12).getTime();
-  const storage = memoryStorage();
+  const storage = autoStartStorage();
   const page = openPage(start, () => storage);
   const progress = page.get('goal-progress');
   assert.equal(progress.hidden, true);
@@ -1133,7 +1216,7 @@ test('the goal progress bar appears on save, restores progress on reload and hid
 test('the goal progress bar stays full past the goal and empties at local midnight', () => {
   const start = new Date(2026, 10, 27, 12).getTime();
   const midnight = new Date(2026, 10, 28).getTime();
-  const page = openPage(start, memoryStorage);
+  const page = openPage(start, autoStartStorage);
   const progress = page.get('goal-progress');
   page.submit('1', '1', '6');
   page.toggle();
@@ -1189,7 +1272,7 @@ test('an invalid daily goal focuses the field and leaves all saved settings unto
 test('reaching the daily goal is visible and announced once per local day', () => {
   const start = new Date(2026, 10, 27, 12).getTime();
   const midnight = new Date(2026, 10, 28).getTime();
-  const storage = memoryStorage();
+  const storage = autoStartStorage();
   const page = openPage(start, () => storage);
   const status = page.get('status');
   const goalWrites = page => page.statusWrites.filter(text => text === goalReached);
@@ -1261,21 +1344,25 @@ test('timer controls dismiss a goal message that is already visible', () => {
 
 test('a late tick can cross the goal once and an immediate phase change preserves the message', () => {
   const start = new Date(2026, 10, 27, 12).getTime();
-  const page = openPage(start, memoryStorage);
+  const page = openPage(start, autoStartStorage);
   page.submit('1', '1', '3');
   page.toggle();
   page.tick(start + 22 * minute - 1);
   assert.equal(page.get('daily-count').textContent, 'Today: 4 of 3, 4 min focused');
   assert.equal(page.get('status').textContent, goalReached);
+  assert.equal(page.notifications[4], 'Focus complete. ' + goalReached + '.');
+  assert.equal(page.notifications[6], 'Focus complete. Time for a long break.');
   page.tick(start + 22 * minute);
   assert.equal(page.get('phase').textContent, 'Focus');
   assert.equal(page.get('status').textContent, goalReached);
   assert.deepEqual(page.statusWrites.filter(text => text === goalReached), [goalReached]);
+  assert.equal(page.notifications.length, 8);
+  assert.equal(page.notesPlayed, 16);
 });
 
 test('a late Skip break press preserves a goal reached during that press', () => {
   const start = new Date(2026, 10, 27, 12).getTime();
-  const page = openPage(start, memoryStorage);
+  const page = openPage(start, autoStartStorage);
   page.submit('1', '1', '2');
   page.toggle();
   page.tick(start + minute);
@@ -1287,7 +1374,7 @@ test('a late Skip break press preserves a goal reached during that press', () =>
 
 test('saving a goal at the current count does not trigger an announcement', () => {
   const start = new Date(2026, 10, 27, 12).getTime();
-  const page = openPage(start, memoryStorage);
+  const page = openPage(start, autoStartStorage);
   page.submit('1', '1');
   page.toggle();
   page.tick(start + minute);
@@ -1311,7 +1398,7 @@ test('today’s session list has an accessible name and updates outside live reg
 });
 
 test('completed focus sessions appear newest first and survive a reload', () => {
-  const storage = memoryStorage();
+  const storage = autoStartStorage();
   const start = new Date(2026, 10, 27, 12, 0, 55).getTime();
   const page = openPage(start, () => storage);
   const history = page.get('session-history');
@@ -1377,7 +1464,7 @@ test('a completion on pause counts once and the counter and list reset at midnig
 });
 
 test('late ticks count focus completions on their local day', () => {
-  const storage = memoryStorage();
+  const storage = autoStartStorage();
   const midnight = new Date(2026, 10, 28).getTime();
   const start = midnight - 3 * minute;
   const page = openPage(start, () => storage);
@@ -1401,6 +1488,7 @@ test('durations and the counter work while storage access or writes are blocked'
 
   for (const getStorage of [fail, () => ({ getItem: () => null, setItem: fail })]) {
     const page = openPage(start, getStorage);
+    page.get('auto-start').checked = true;
     page.submit('1', '2');
     assert.equal(page.get('countdown').textContent, '01:00');
     page.toggle();
@@ -1435,7 +1523,7 @@ for (const [control, reset] of [
     test(`${control} confirms reset during a running ${phase} session`, () => {
       const start = new Date(2026, 10, 27, 12).getTime();
       const prompts = [];
-      const page = openPage(start, memoryStorage, message => {
+      const page = openPage(start, autoStartStorage, message => {
         prompts.push(message);
         return prompts.length === 2;
       });
@@ -1515,7 +1603,7 @@ test('S leaves Settings closed', () => {
 for (const paused of [false, true]) {
   test(`S skips a ${paused ? 'paused' : 'running'} break`, () => {
     const start = new Date(2026, 10, 27, 12).getTime();
-    const page = openPage(start, memoryStorage);
+    const page = openPage(start, autoStartStorage);
     const skipBreak = page.get('skip-break');
     page.submit('7', '3');
     page.toggle();
@@ -1538,7 +1626,7 @@ for (const paused of [false, true]) {
 
 test('S leaves a running focus session, its status and keyboard focus alone', () => {
   const start = new Date(2026, 10, 27, 12).getTime();
-  const page = openPage(start, memoryStorage);
+  const page = openPage(start, autoStartStorage);
   const reset = page.get('reset');
   page.submit('1', '1', '1');
   page.toggle();
@@ -1558,7 +1646,7 @@ test('S leaves a running focus session, its status and keyboard focus alone', ()
 
 test('M mutes both completion chimes while notifications continue, then restores sound', () => {
   const start = new Date(2026, 10, 27, 12).getTime();
-  const page = openPage(start, memoryStorage);
+  const page = openPage(start, autoStartStorage);
   page.submit('1', '1');
   page.toggle();
   page.tick(start + minute);

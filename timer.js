@@ -45,6 +45,7 @@
     };
     var phase = 'focus';
     var isLongBreak = false;
+    var autoStart = options.autoStart === undefined ? true : !!options.autoStart;
     // Keep the current phase's starting duration even if settings change.
     var phaseDuration = durations.focus;
     var remaining = phaseDuration;
@@ -52,12 +53,13 @@
     var hasStarted = false;
     var lastTs = 0;
 
-    // Advance by the time elapsed since the last timestamp. Elapsed time is
-    // measured from timestamps, so late ticks never lose time; overshoot
-    // carries into the next phase. Reports each focus end time and duration
-    // to the optional callback, which can return true to select a long break.
+    // Advance by the time elapsed since the last timestamp. With auto-start,
+    // overshoot carries into subsequent phases. Otherwise, stop at the start
+    // of the next phase. The optional callback receives each focus end time
+    // and duration and can return true to select a long break. onPhaseEnd
+    // receives the next phase and whether it is a long break.
     // Returns the number of phase switches.
-    function tick(now, onFocusComplete) {
+    function tick(now, onFocusComplete, onPhaseEnd) {
       if (!running) return 0;
       var elapsed = Math.max(0, now - lastTs);
       lastTs = now;
@@ -68,8 +70,15 @@
           onFocusComplete(now + remaining, phaseDuration) === true;
         phase = phase === 'focus' ? 'break' : 'focus';
         phaseDuration = isLongBreak ? durations.longBreak : durations[phase];
-        remaining += phaseDuration;
         switches++;
+        if (!autoStart) {
+          remaining = phaseDuration;
+          running = false;
+        } else {
+          remaining += phaseDuration;
+        }
+        if (onPhaseEnd) onPhaseEnd(phase, isLongBreak);
+        if (!running) break;
       }
       return switches;
     }
@@ -117,6 +126,9 @@
           phaseDuration = focusMs;
           remaining = phaseDuration;
         }
+      },
+      setAutoStart: function (enabled) {
+        autoStart = !!enabled;
       },
       tick: tick,
       getState: function () {
