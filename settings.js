@@ -82,28 +82,35 @@
     return [date.getFullYear(), date.getMonth() + 1, date.getDate()].join('-');
   }
 
-  function readCount(storage, date) {
+  function readDailyTotals(storage, date) {
     var entry;
     // Corrupt JSON is equivalent to a missing entry, including on the next write.
     var saved = storage.getItem(COUNT_KEY);
     try {
       entry = JSON.parse(saved);
     } catch (e) {
-      return 0;
+      entry = null;
     }
     if (!entry || entry.date !== date || !Number.isSafeInteger(entry.count) || entry.count < 0) {
-      return 0;
+      return { count: 0, focusedMinutes: 0 };
     }
-    return entry.count;
+    var minutes = entry.focusedMinutes;
+    return {
+      count: entry.count,
+      focusedMinutes: Number.isSafeInteger(minutes) && minutes >= 0 ? minutes : 0
+    };
+  }
+
+  function getTodayTotals(storage, now) {
+    try {
+      var date = localDateKey(now);
+      if (date !== null) return readDailyTotals(storage, date);
+    } catch (e) { /* storage is optional */ }
+    return { count: 0, focusedMinutes: 0 };
   }
 
   function getTodayCount(storage, now) {
-    try {
-      var date = localDateKey(now);
-      return date === null ? 0 : readCount(storage, date);
-    } catch (e) {
-      return 0;
-    }
+    return getTodayTotals(storage, now).count;
   }
 
   function readSessions(storage, date) {
@@ -134,14 +141,20 @@
     }
   }
 
-  function recordFocusComplete(storage, now) {
+  function recordFocusComplete(storage, now, focusedMinutes) {
     var endedAt, date, count;
     try {
       endedAt = new Date(now).getTime();
       date = localDateKey(endedAt);
       if (date === null) return 0;
-      count = Math.min(Number.MAX_SAFE_INTEGER, readCount(storage, date) + 1);
-      storage.setItem(COUNT_KEY, JSON.stringify({ date: date, count: count }));
+      var totals = readDailyTotals(storage, date);
+      count = Math.min(Number.MAX_SAFE_INTEGER, totals.count + 1);
+      var minutes = Number.isSafeInteger(focusedMinutes) && focusedMinutes > 0 ? focusedMinutes : 0;
+      storage.setItem(COUNT_KEY, JSON.stringify({
+        date: date,
+        count: count,
+        focusedMinutes: Math.min(Number.MAX_SAFE_INTEGER, totals.focusedMinutes + minutes)
+      }));
     } catch (e) {
       return 0;
     }
@@ -190,7 +203,7 @@
     }
     if (date === null) return;
 
-    clearDailyEntry(storage, COUNT_KEY, { date: date, count: 0 });
+    clearDailyEntry(storage, COUNT_KEY, { date: date, count: 0, focusedMinutes: 0 });
     clearDailyEntry(storage, SESSIONS_KEY, { date: date, sessions: [] });
     try {
       if (storage.getItem(GOAL_SHOWN_KEY) === date) storage.setItem(GOAL_SHOWN_KEY, '');
@@ -206,6 +219,7 @@
     loadDailyGoal: loadDailyGoal,
     saveDailyGoal: saveDailyGoal,
     getTodayCount: getTodayCount,
+    getTodayTotals: getTodayTotals,
     getTodaySessions: getTodaySessions,
     recordFocusComplete: recordFocusComplete,
     hasShownGoalToday: hasShownGoalToday,
