@@ -9,6 +9,7 @@
   'use strict';
 
   var SETTINGS_KEY = 'focus-timer.settings';
+  var CHIME_MUTED_KEY = 'focus-timer.chime-muted';
   var COUNT_KEY = 'focus-timer.daily-count';
   var SESSIONS_KEY = 'focus-timer.daily-sessions';
   var MAX_DAILY_SESSIONS = 100;
@@ -45,6 +46,20 @@
 
   function normalizeDailyGoal(goal) {
     return Number.isInteger(goal) && goal >= 1 && goal <= 24 ? goal : null;
+  }
+
+  function loadChimeMuted(storage) {
+    try {
+      return storage.getItem(CHIME_MUTED_KEY) === 'true';
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function saveChimeMuted(storage, muted) {
+    try {
+      storage.setItem(CHIME_MUTED_KEY, String(muted));
+    } catch (e) { /* storage is optional */ }
   }
 
   function loadDailyGoal(storage) {
@@ -186,6 +201,8 @@
     normalizeMinutes: normalizeMinutes,
     loadSettings: loadSettings,
     saveSettings: saveSettings,
+    loadChimeMuted: loadChimeMuted,
+    saveChimeMuted: saveChimeMuted,
     loadDailyGoal: loadDailyGoal,
     saveDailyGoal: saveDailyGoal,
     getTodayCount: getTodayCount,

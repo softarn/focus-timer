@@ -45,6 +45,7 @@
 
   var storage = getStorage();
   var savedSettings = PomodoroSettings.loadSettings(storage);
+  var chimeMuted = PomodoroSettings.loadChimeMuted(storage);
   var dailyGoal = PomodoroSettings.loadDailyGoal(storage);
   var durations = toDurations(savedSettings);
   var timer = PomodoroTimer.createTimer(durations);
@@ -192,6 +193,7 @@
   });
 
   function chime() {
+    if (chimeMuted) return;
     try {
       var AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
@@ -363,7 +365,10 @@
     else if (action === 'reset') resetTimer();
     else if (action === 'skip-break') skipBreak();
     else if (action === 'help') openShortcuts();
-    else if (action === 'settings') {
+    else if (action === 'toggle-chime') {
+      chimeMuted = !chimeMuted;
+      PomodoroSettings.saveChimeMuted(storage, chimeMuted);
+    } else if (action === 'settings') {
       els.settings.open = true;
       els.focusMinutes.focus();
     }

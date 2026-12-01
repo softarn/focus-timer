@@ -17,9 +17,14 @@ test('maps S and Shift+S to skip-break', () => {
   assert.equal(actionFor({ key: 'S', shiftKey: true }), 'skip-break');
 });
 
+test('maps M and Shift+M to toggle-chime', () => {
+  assert.equal(actionFor({ key: 'm' }), 'toggle-chime');
+  assert.equal(actionFor({ key: 'M', shiftKey: true }), 'toggle-chime');
+});
+
 test('ignores keys with Ctrl, Cmd or Alt held or on repeat', () => {
   for (const flag of ['ctrlKey', 'metaKey', 'altKey', 'repeat']) {
-    for (const key of [' ', 'r', 's', 'S', ',', '?']) {
+    for (const key of [' ', 'r', 's', 'S', 'm', 'M', ',', '?']) {
       assert.equal(actionFor({ key, [flag]: true }), null, flag);
     }
   }
@@ -33,7 +38,7 @@ test('ignores shortcut keys in text entry elements', () => {
     { tagName: 'SPAN', isContentEditable: true }
   ];
   for (const target of targets) {
-    for (const key of [' ', 'r', 's', 'S', ',', '?']) {
+    for (const key of [' ', 'r', 's', 'S', 'm', 'M', ',', '?']) {
       assert.equal(actionFor({ key, target }), null, target.tagName);
     }
   }
