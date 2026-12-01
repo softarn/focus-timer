@@ -45,14 +45,18 @@
 
     // Advance by the time elapsed since the last timestamp. Elapsed time is
     // measured from timestamps, so late ticks never lose time; overshoot
-    // carries into the next phase. Returns the number of phase switches.
-    function tick(now) {
+    // carries into the next phase. Reports each focus end time and duration
+    // to the optional callback. Returns the number of phase switches.
+    function tick(now, onFocusComplete) {
       if (!running) return 0;
       var elapsed = Math.max(0, now - lastTs);
       lastTs = now;
       remaining -= elapsed;
       var switches = 0;
       while (remaining <= 0) {
+        if (phase === 'focus' && onFocusComplete) {
+          onFocusComplete(now + remaining, phaseDuration);
+        }
         phase = phase === 'focus' ? 'break' : 'focus';
         phaseDuration = durations[phase];
         remaining += phaseDuration;

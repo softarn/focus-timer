@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const { createTimer, countFocusCompletions } = require('./timer.js');
 const {
   normalizeMinutes, loadSettings, saveSettings, loadDailyGoal, saveDailyGoal,
-  getTodayCount, getTodaySessions, recordFocusComplete, hasShownGoalToday, recordGoalShown,
+  getTodayCount, getTodayTotals, getTodaySessions, recordFocusComplete, hasShownGoalToday, recordGoalShown,
   clearToday
 } = require('./settings.js');
 
@@ -119,7 +119,7 @@ test('clearing today resets the count, sessions and goal marker while preserving
 
   clearToday(storage, evening);
 
-  assert.deepStrictEqual(JSON.parse(storage.getItem(countKey)), { date, count: 0 });
+  assert.deepStrictEqual(JSON.parse(storage.getItem(countKey)), { date, count: 0, focusedMinutes: 0 });
   assert.deepStrictEqual(JSON.parse(storage.getItem(sessionsKey)), { date, sessions: [] });
   assert.strictEqual(getTodayCount(storage, evening), 0);
   assert.deepStrictEqual(getTodaySessions(storage, evening), []);
@@ -182,6 +182,15 @@ test('missing storage and read or write exceptions are handled', () => {
   assert.doesNotThrow(() => clearToday(readOnlyStorage, now));
 });
 
+test('a legacy daily count keeps its sessions and starts at zero focused minutes', () => {
+  const storage = memoryStorage();
+  const now = new Date(2026, 10, 27, 12).getTime();
+  storage.setItem(countKey, JSON.stringify({ date: '2026-11-27', count: 3 }));
+  assert.deepStrictEqual(getTodayTotals(storage, now), { count: 3, focusedMinutes: 0 });
+  assert.strictEqual(recordFocusComplete(storage, now, 25), 4);
+  assert.deepStrictEqual(getTodayTotals(storage, now), { count: 4, focusedMinutes: 25 });
+});
+
 test('the daily count rolls over at local midnight', () => {
   const storage = memoryStorage();
   const morning = new Date(2026, 11, 31, 0, 1);
@@ -240,7 +249,7 @@ test('session history keeps the 100 newest end times while the daily count keeps
   const newest = endTimes.slice(-100).reverse();
   assert.deepStrictEqual(getTodaySessions(storage, now), newest);
   assert.deepStrictEqual(JSON.parse(storage.getItem(sessionsKey)), { date: '2026-11-27', sessions: newest });
-  assert.deepStrictEqual(JSON.parse(storage.getItem(countKey)), { date: '2026-11-27', count: 105 });
+  assert.deepStrictEqual(JSON.parse(storage.getItem(countKey)), { date: '2026-11-27', count: 105, focusedMinutes: 0 });
 });
 
 test('corrupt session history reads as empty and the next completion replaces it', () => {
@@ -331,5 +340,5 @@ test('a fresh settings script reads saved sessions, goal and marker alongside se
   assert.strictEqual(ctx.PomodoroSettings.hasShownGoalToday(storage, now), true);
   assert.deepStrictEqual(Array.from(ctx.PomodoroSettings.getTodaySessions(storage, now)), [now.getTime()]);
   assert.deepStrictEqual(JSON.parse(storage.getItem('focus-timer.settings')), settings);
-  assert.deepStrictEqual(JSON.parse(storage.getItem(countKey)), { date: '2026-11-27', count: 1 });
+  assert.deepStrictEqual(JSON.parse(storage.getItem(countKey)), { date: '2026-11-27', count: 1, focusedMinutes: 0 });
 });

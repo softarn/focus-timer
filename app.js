@@ -47,8 +47,7 @@
   var savedSettings = PomodoroSettings.loadSettings(storage);
   var chimeMuted = PomodoroSettings.loadChimeMuted(storage);
   var dailyGoal = PomodoroSettings.loadDailyGoal(storage);
-  var durations = toDurations(savedSettings);
-  var timer = PomodoroTimer.createTimer(durations);
+  var timer = PomodoroTimer.createTimer(toDurations(savedSettings));
   var els = {
     phase: document.getElementById('phase'),
     countdown: document.getElementById('countdown'),
@@ -96,9 +95,11 @@
   }
 
   function renderToday(now) {
-    var count = PomodoroSettings.getTodayCount(storage, now);
+    var totals = PomodoroSettings.getTodayTotals(storage, now);
+    var count = totals.count;
     var text = 'Today: ' + count;
     text += dailyGoal === null ? ' focus session' + (count === 1 ? '' : 's') : ' of ' + dailyGoal;
+    text += ', ' + totals.focusedMinutes + ' min focused';
     if (els.dailyCount.textContent !== text) els.dailyCount.textContent = text;
     els.goalProgress.hidden = dailyGoal === null;
     if (dailyGoal !== null) {
@@ -174,8 +175,7 @@
     PomodoroSettings.saveSettings(storage, settings);
     PomodoroSettings.saveDailyGoal(storage, goal);
     dailyGoal = goal;
-    durations = toDurations(settings);
-    timer.setDurations(durations);
+    timer.setDurations(toDurations(settings));
     render();
     refreshToday();
     setStatus('Settings saved.', true, 3000);
@@ -243,25 +243,20 @@
   }
 
   function advance(now) {
-    var previousPhase = timer.getState().phase;
-    var switches = timer.tick(now);
+    var midnight;
+    var previousCount;
+    var count;
+    var switches = timer.tick(now, function (endedAt, durationMs) {
+      if (midnight === undefined) midnight = new Date(now).setHours(0, 0, 0, 0);
+      if (endedAt < midnight) return;
+      if (previousCount === undefined) previousCount = PomodoroSettings.getTodayCount(storage, now);
+      count = PomodoroSettings.recordFocusComplete(storage, endedAt, durationMs / 60000);
+    });
     if (switches === 0) return 0;
 
     var state = timer.getState();
-    var completions = PomodoroTimer.countFocusCompletions(previousPhase, switches);
     var goalReached = false;
-    if (completions > 0) {
-      // Walk back from the most recent focus completion and stop at local midnight.
-      var completedAt = now + state.remainingMs - durations.breakMs;
-      if (state.phase === 'focus') completedAt -= durations.focusMs;
-      var midnight = new Date(now).setHours(0, 0, 0, 0);
-      var cycleMs = durations.focusMs + durations.breakMs;
-      var previousCount = PomodoroSettings.getTodayCount(storage, now);
-      var count = previousCount;
-      for (var i = 0; i < completions && completedAt >= midnight; i++) {
-        count = PomodoroSettings.recordFocusComplete(storage, completedAt);
-        completedAt -= cycleMs;
-      }
+    if (midnight !== undefined) {
       renderToday(now);
       if (dailyGoal !== null && previousCount < dailyGoal && count >= dailyGoal &&
           !PomodoroSettings.hasShownGoalToday(storage, now)) {
